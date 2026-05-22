@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt, QPoint, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPushButton,
-    QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QSizePolicy, QDialog, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .config import ShelfConfig
@@ -22,6 +22,8 @@ from .stack_preview import StackPreview
 from .worker import Worker
 from . import runner_bridge, staging, shelf_models, saved_shelves
 from .instruction_parser import parse_instruction
+from .live_approval_dialog import LiveApprovalDialog
+from .live_gate import ApprovalRecord, GateProof, LiveSessionState
 from .log import get_logger
 
 log = get_logger("main_window")
@@ -31,9 +33,10 @@ class MainWindow(QWidget):
     closedToTray = Signal()
     settingsRequested = Signal()
 
-    def __init__(self, config: ShelfConfig):
+    def __init__(self, config: ShelfConfig, live_session: LiveSessionState | None = None):
         super().__init__()
         self.config = config
+        self.live_session = live_session or LiveSessionState.from_config(config, requested=False)
         self._candidate_paths: list[str] = []
         self._proposal_result: runner_bridge.ProposalResult | None = None
         self._last_audit_path: str | None = None
@@ -180,7 +183,7 @@ class MainWindow(QWidget):
         self._stack.addWidget(intake)
 
         # --- Page 1: review ---
-        self._review = ReviewView(live_writes_enabled=self.config.live_writes_enabled)
+        self._review = ReviewView(live_writes_enabled=self.live_session.active)
         self._review.backClicked.connect(self._reset)
         self._review.approveClicked.connect(self._on_approve)
         self._stack.addWidget(self._review)
@@ -298,6 +301,9 @@ class MainWindow(QWidget):
     def _on_approve(self) -> None:
         if not self._proposal_result:
             return
+        if self.live_session.active:
+            self._on_live_approve()
+            return
         self._show_busy("Running Approve & Import (DRY-RUN — no Eagle writes)…")
 
         def job():
@@ -306,6 +312,89 @@ class MainWindow(QWidget):
                 expected_count=self.config.expected_count,
                 runner_dir=self.config.runner_dir,
                 live=False,  # GATED: v1 never performs live writes
+            )
+
+        self._run_worker(job, self._on_apply_done)
+
+    def _on_live_approve(self) -> None:
+        """Run the pre-approval live gate for a one-item smoke test."""
+        assert self._proposal_result is not None
+        preflight = runner_bridge.run_live_preflight(
+            self._proposal_result.proposal_json_path,
+            self.config.expected_count,
+            self.config.runner_dir,
+        )
+        if not preflight.passed:
+            proposal_id = preflight.proposal_id or self._proposal_result.proposal.get("proposal_id", "")
+            failed_proof = GateProof(
+                proposal_id=proposal_id,
+                proposal_json_path=self._proposal_result.proposal_json_path,
+                live_session=self.live_session,
+                approval=ApprovalRecord.from_typed_phrase(proposal_id, ""),
+                preflight_passed=False,
+                smoke_test=(preflight.approved_count == 1),
+            )
+            logs_dir = os.path.join(
+                os.path.dirname(self.config.inbox_root.rstrip("/\\")), "Eagle_Logs"
+            )
+            try:
+                self._last_audit_path = str(runner_bridge.write_live_gate_audit(
+                    logs_dir=logs_dir,
+                    gate_proof=failed_proof,
+                    preflight=preflight.to_dict(),
+                    aborted=True,
+                    abort_reason="Live preflight failed.",
+                ))
+            except OSError as e:
+                log.warning("Could not write live gate audit: %s", e)
+            failures = [c for c in preflight.checks if c.get("status") == "FAIL"]
+            detail = "<br>".join(
+                f"{c.get('name')}: {c.get('detail')}" for c in failures[:8]
+            )
+            self._status_label.setText(
+                "<b>Live preflight blocked.</b><br>"
+                f"{detail or 'Unknown preflight failure.'}"
+            )
+            self._status_back.setText("Back")
+            self._set_state("ERROR")
+            return
+
+        proposal = self._proposal_result.proposal
+        scan = proposal.get("scan_summary", {})
+        dialog = LiveApprovalDialog(
+            proposal_id=preflight.proposal_id or proposal.get("proposal_id", ""),
+            proposal_json_path=self._proposal_result.proposal_json_path,
+            proposal_md_path=self._proposal_result.proposal_md_path,
+            approved_count=preflight.approved_count,
+            deferred_count=scan.get("deferred", 0),
+            unsupported_count=scan.get("unsupported", 0),
+            expected_count_before=self.config.expected_count,
+            expected_count_after=preflight.expected_count_after or self.config.expected_count,
+            audit_destination=os.path.join(
+                os.path.dirname(self.config.inbox_root.rstrip("/\\")), "Eagle_Logs"
+            ),
+            parent=self,
+        )
+        if dialog.exec() != QDialog.Accepted:
+            return
+
+        proof = GateProof(
+            proposal_id=preflight.proposal_id or proposal.get("proposal_id", ""),
+            proposal_json_path=self._proposal_result.proposal_json_path,
+            live_session=self.live_session,
+            approval=dialog.approval_record(),
+            preflight_passed=preflight.passed,
+            smoke_test=(preflight.approved_count == 1),
+        )
+        self._show_busy("Running LIVE smoke test…")
+
+        def job():
+            return runner_bridge.apply(
+                proposal_json_path=self._proposal_result.proposal_json_path,
+                expected_count=self.config.expected_count,
+                runner_dir=self.config.runner_dir,
+                live=True,
+                gate_proof=proof,
             )
 
         self._run_worker(job, self._on_apply_done)
@@ -333,7 +422,14 @@ class MainWindow(QWidget):
         self._copy_audit_btn.setVisible(has_audit)
         self._copy_audit_btn.setText("Copy audit log path")
         if not view.aborted:
-            self._set_shelf_status("validated")
+            self._set_shelf_status("live-smoke-complete" if view.mode == "APPLY" else "validated")
+        if view.mode == "APPLY":
+            self.live_session = LiveSessionState(
+                requested=False,
+                persistent_enabled=bool(self.config.live_writes_enabled),
+                active=False,
+                block_reason="Live session expired after one live attempt.",
+            )
         self._status_back.setText("Done")
         self._set_state("DONE")
 

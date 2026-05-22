@@ -27,6 +27,16 @@ def _window(store, tmp_path):
     return MainWindow(cfg)
 
 
+def _live_window(store, tmp_path):
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import LiveSessionState
+    from eagle_intake_shelf.main_window import MainWindow
+    cfg = ShelfConfig(live_writes_enabled=True)
+    return MainWindow(cfg, live_session=LiveSessionState.from_config(cfg, requested=True))
+
+
 def test_save_and_reopen_round_trip(store, tmp_path):
     w = _window(store, tmp_path)
     paths = []
@@ -71,3 +81,143 @@ def test_status_advances_to_validated_label(store, tmp_path):
     w = _window(store, tmp_path)
     w._set_shelf_status("validated")
     assert w._status_badge.text() == "validated"
+
+
+def test_window_live_session_defaults_inactive(store, tmp_path):
+    w = _window(store, tmp_path)
+    assert w.live_session.active is False
+
+
+def test_persistent_live_config_without_session_still_shows_dry_run(store, tmp_path):
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.main_window import MainWindow
+
+    w = MainWindow(ShelfConfig(live_writes_enabled=True))
+    proposal = {
+        "scan_summary": {"approved": 1, "deferred": 0, "unsupported": 0},
+        "approved_candidates": [{"filename": "smoke.png"}],
+    }
+    w._review.load(proposal, md_path=None)
+
+    assert w.live_session.active is False
+    assert w._review._approve.text().replace("&&", "&") == "Validate Dry Run"
+
+
+def test_live_approve_runs_preflight_before_apply(monkeypatch, store, tmp_path):
+    from dataclasses import dataclass
+    from PySide6.QtWidgets import QDialog
+    from eagle_intake_shelf import main_window, runner_bridge
+
+    w = _live_window(store, tmp_path)
+    proposal = {
+        "proposal_id": "proposal_a",
+        "scan_summary": {"approved": 1, "deferred": 0, "unsupported": 0},
+        "approved_candidates": [{"filename": "smoke.png"}],
+    }
+    w._proposal_result = runner_bridge.ProposalResult(
+        proposal=proposal,
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.md",
+    )
+    events = []
+
+    @dataclass
+    class FakePreflight:
+        passed: bool = True
+        proposal_id: str = "proposal_a"
+        approved_count: int = 1
+        expected_count_after: int = 347
+        checks: list = None
+
+        def to_dict(self):
+            return {"passed": self.passed}
+
+    class FakeDialog:
+        def __init__(self, **kwargs):
+            events.append(("dialog", kwargs["proposal_id"]))
+
+        def exec(self):
+            return QDialog.Accepted
+
+        def approval_record(self):
+            from eagle_intake_shelf.live_gate import ApprovalRecord
+            return ApprovalRecord.from_typed_phrase(
+                "proposal_a", "ENABLE LIVE IMPORT FOR proposal_a")
+
+    def fake_preflight(*args, **kwargs):
+        events.append(("preflight", args[0]))
+        return FakePreflight(checks=[])
+
+    def fake_apply(**kwargs):
+        events.append(("apply", kwargs["live"], kwargs["gate_proof"].valid))
+        return runner_bridge.ApplyResultView(
+            aborted=False,
+            abort_reason=None,
+            mode="APPLY",
+            imported_count=1,
+            deferred_count=0,
+            errors=[],
+            raw={},
+            audit_log_path=None,
+        )
+
+    monkeypatch.setattr(runner_bridge, "run_live_preflight", fake_preflight)
+    monkeypatch.setattr(runner_bridge, "apply", fake_apply)
+    monkeypatch.setattr(main_window, "LiveApprovalDialog", FakeDialog)
+    monkeypatch.setattr(w, "_run_worker", lambda fn, on_success: on_success(fn()))
+
+    w._on_approve()
+
+    assert events == [
+        ("preflight", "B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json"),
+        ("dialog", "proposal_a"),
+        ("apply", True, True),
+    ]
+
+
+def test_live_preflight_failure_writes_gate_audit(monkeypatch, store, tmp_path):
+    from dataclasses import dataclass
+    from eagle_intake_shelf import main_window, runner_bridge
+
+    w = _live_window(store, tmp_path)
+    w._proposal_result = runner_bridge.ProposalResult(
+        proposal={
+            "proposal_id": "proposal_a",
+            "scan_summary": {"approved": 1, "deferred": 0, "unsupported": 0},
+            "approved_candidates": [{"filename": "smoke.png"}],
+        },
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.md",
+    )
+    events = []
+
+    @dataclass
+    class FailedPreflight:
+        passed: bool = False
+        proposal_id: str = "proposal_a"
+        approved_count: int = 1
+        expected_count_after: int = 347
+        checks: list = None
+
+        def to_dict(self):
+            return {"passed": self.passed, "checks": self.checks}
+
+    monkeypatch.setattr(
+        runner_bridge,
+        "run_live_preflight",
+        lambda *args, **kwargs: FailedPreflight(
+            checks=[{"name": "web api backend", "status": "FAIL", "detail": "down"}]
+        ),
+    )
+    monkeypatch.setattr(
+        runner_bridge,
+        "write_live_gate_audit",
+        lambda **kwargs: events.append(("audit", kwargs["abort_reason"])),
+    )
+    monkeypatch.setattr(main_window, "LiveApprovalDialog", lambda **kwargs: events.append(("dialog", None)))
+
+    w._on_approve()
+
+    assert events == [("audit", "Live preflight failed.")]

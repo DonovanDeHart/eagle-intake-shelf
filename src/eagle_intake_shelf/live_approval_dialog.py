@@ -1,0 +1,77 @@
+"""Proposal-bound live import approval dialog."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout,
+)
+
+from .live_gate import ApprovalRecord, approval_phrase
+
+
+class LiveApprovalDialog(QDialog):
+    """Final operator approval gate for a live smoke-test apply."""
+
+    def __init__(
+        self,
+        *,
+        proposal_id: str,
+        proposal_json_path: str,
+        proposal_md_path: str,
+        approved_count: int,
+        deferred_count: int,
+        unsupported_count: int,
+        expected_count_before: int,
+        expected_count_after: int,
+        audit_destination: str,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.proposal_id = proposal_id
+        self._expected_phrase = approval_phrase(proposal_id)
+        self.setWindowTitle("Live import approval")
+        self.setMinimumWidth(520)
+
+        root = QVBoxLayout(self)
+        warning = QLabel(
+            "<b>LIVE APPLY</b><br>"
+            "This one-item smoke test will write to Eagle if approved. "
+            "Eagle imports are not transactional and no automatic cleanup will run."
+        )
+        warning.setObjectName("SafetyLabel")
+        warning.setWordWrap(True)
+        root.addWidget(warning)
+
+        form = QFormLayout()
+        form.setLabelAlignment(Qt.AlignLeft)
+        root.addLayout(form)
+        form.addRow("Proposal ID", QLabel(proposal_id))
+        form.addRow("Proposal JSON", QLabel(proposal_json_path))
+        form.addRow("Proposal MD", QLabel(proposal_md_path))
+        form.addRow("Approved", QLabel(str(approved_count)))
+        form.addRow("Deferred", QLabel(str(deferred_count)))
+        form.addRow("Unsupported", QLabel(str(unsupported_count)))
+        form.addRow("Expected before", QLabel(str(expected_count_before)))
+        form.addRow("Expected after", QLabel(str(expected_count_after)))
+        form.addRow("Audit destination", QLabel(audit_destination))
+
+        prompt = QLabel(f"Type exactly: {self._expected_phrase}")
+        prompt.setWordWrap(True)
+        root.addWidget(prompt)
+        self.phrase_input = QLineEdit()
+        self.phrase_input.textChanged.connect(self._sync_approval_state)
+        root.addWidget(self.phrase_input)
+
+        self._buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self._buttons.accepted.connect(self.accept)
+        self._buttons.rejected.connect(self.reject)
+        self.approve_button = self._buttons.button(QDialogButtonBox.Ok)
+        self.approve_button.setText("Run Live Smoke Test")
+        self.approve_button.setEnabled(False)
+        root.addWidget(self._buttons)
+
+    def _sync_approval_state(self) -> None:
+        self.approve_button.setEnabled(self.phrase_input.text() == self._expected_phrase)
+
+    def approval_record(self) -> ApprovalRecord:
+        return ApprovalRecord.from_typed_phrase(self.proposal_id, self.phrase_input.text())

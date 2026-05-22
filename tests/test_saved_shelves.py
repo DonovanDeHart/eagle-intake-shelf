@@ -93,6 +93,20 @@ def test_schema_migration_defaults():
     assert bad.status == "draft"
 
 
+def test_saved_shelf_ignores_live_approval_fields():
+    shelf = saved_shelves.SavedShelf.from_dict({
+        "display_name": "legacy",
+        "proposal_path": "B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        "approval": {"typed_phrase": "ENABLE LIVE IMPORT FOR proposal_a"},
+        "gate_proof": {"valid": True},
+    })
+
+    data = shelf.to_dict()
+    assert "approval" not in data
+    assert "gate_proof" not in data
+    assert shelf.proposal_path == "B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json"
+
+
 def test_no_eagle_runner_loaded_during_shelf_ops(store, tmp_path):
     """Saved-shelf operations must never touch the Eagle runner/API."""
     from eagle_intake_shelf import runner_bridge

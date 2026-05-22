@@ -1,0 +1,38 @@
+"""Live approval dialog tests; no Eagle or runner calls."""
+from __future__ import annotations
+
+import pytest
+
+
+def _qt_app():
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+def test_live_approval_requires_exact_proposal_bound_phrase():
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from eagle_intake_shelf.live_approval_dialog import LiveApprovalDialog
+
+    dialog = LiveApprovalDialog(
+        proposal_id="proposal_a",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.md",
+        approved_count=1,
+        deferred_count=0,
+        unsupported_count=0,
+        expected_count_before=346,
+        expected_count_after=347,
+        audit_destination="B:/AI/Staging/Eagle_Logs",
+    )
+
+    assert dialog.approve_button.isEnabled() is False
+    dialog.phrase_input.setText("ENABLE LIVE IMPORT")
+    assert dialog.approve_button.isEnabled() is False
+    dialog.phrase_input.setText("ENABLE LIVE IMPORT FOR proposal_b")
+    assert dialog.approve_button.isEnabled() is False
+    dialog.phrase_input.setText("ENABLE LIVE IMPORT FOR proposal_a")
+    assert dialog.approve_button.isEnabled() is True
+    assert dialog.approval_record().matched is True
