@@ -10,6 +10,7 @@ from .config import ShelfConfig
 from .main_window import MainWindow
 from .tray import Tray
 from .hotkey import GlobalHotkey
+from .settings_dialog import SettingsDialog
 from . import theme
 from .log import get_logger
 
@@ -41,6 +42,20 @@ def run() -> int:
     tray.hideRequested.connect(window.hide)
     tray.openAuditRequested.connect(window.open_last_audit)
     tray.quitRequested.connect(app.quit)
+
+    # Settings (from tray menu or the title-bar gear)
+    def open_settings():
+        dlg = SettingsDialog(config, parent=window)
+        if dlg.exec():
+            theme.apply_theme(app, config.theme)
+            # Sync always-on-top with the pin control (its toggle handles the flags).
+            window.set_always_on_top(bool(config.window.get("always_on_top", True)))
+            window.apply_view_mode(config.default_view_mode)
+            log.info("Settings applied (theme=%s, view=%s)",
+                     config.theme, config.default_view_mode)
+
+    tray.settingsRequested.connect(open_settings)
+    window.settingsRequested.connect(open_settings)
     window.closedToTray.connect(
         lambda: tray.notify("Eagle Intake Shelf", "Still running in the tray.")
     )

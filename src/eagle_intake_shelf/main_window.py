@@ -299,6 +299,7 @@ class MainWindow(QWidget):
         self._set_state("IDLE")
 
     def _toggle_on_top(self, on: bool) -> None:
+        was_visible = self.isVisible()
         flags = self.windowFlags()
         if on:
             flags |= Qt.WindowStaysOnTopHint
@@ -306,7 +307,22 @@ class MainWindow(QWidget):
             flags &= ~Qt.WindowStaysOnTopHint
         self.config.window["always_on_top"] = on
         self.setWindowFlags(flags)
-        self.show()
+        if was_visible:  # changing flags hides the window; only re-show if it was up
+            self.show()
+
+    def set_always_on_top(self, on: bool) -> None:
+        """Public setter used by Settings; keeps the pin control in sync."""
+        if self._pin.isChecked() != on:
+            self._pin.setChecked(on)  # emits toggled -> _toggle_on_top
+        else:
+            self._toggle_on_top(on)
+
+    def apply_view_mode(self, mode: str) -> None:
+        """Apply the default item view mode (grid/list) if the item view exists."""
+        self.config.default_view_mode = mode
+        view = getattr(self, "_item_view", None)
+        if view is not None:
+            view.set_view_mode(mode)
 
     def _hide_to_tray(self) -> None:
         self._save_position()
