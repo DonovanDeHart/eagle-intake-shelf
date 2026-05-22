@@ -1,0 +1,52 @@
+"""Launcher helpers generate deterministic Windows scripts and shortcuts."""
+from pathlib import Path
+
+
+def test_launch_script_prefers_venv_pythonw_and_sets_pythonpath(tmp_path):
+    from eagle_intake_shelf import launcher
+
+    app_root = tmp_path / "EagleIntakeShelf"
+    (app_root / ".venv" / "Scripts").mkdir(parents=True)
+    (app_root / ".venv" / "Scripts" / "pythonw.exe").write_text("", encoding="utf-8")
+    script = launcher.launch_script_text(app_root)
+
+    assert str(app_root / ".venv" / "Scripts" / "pythonw.exe") in script
+    assert f"set PYTHONPATH={app_root / 'src'}" in script
+    assert "-m eagle_intake_shelf" in script
+
+
+def test_shortcut_powershell_uses_requested_location_and_launcher(tmp_path):
+    from eagle_intake_shelf import launcher
+
+    app_root = tmp_path / "EagleIntakeShelf"
+    script_path = app_root / "scripts" / "run_shelf.cmd"
+    desktop = tmp_path / "Desktop"
+    text = launcher.shortcut_script_text(
+        app_root=app_root,
+        launcher_path=script_path,
+        locations=["desktop", "startup"],
+        desktop_dir=desktop,
+        start_menu_dir=tmp_path / "Programs",
+        startup_dir=tmp_path / "Startup",
+    )
+
+    assert str(desktop / "Eagle Intake Shelf.lnk") in text
+    assert str(tmp_path / "Startup" / "Eagle Intake Shelf.lnk") in text
+    assert str(script_path) in text
+    assert str(tmp_path / "Programs" / "Eagle Intake Shelf.lnk") not in text
+
+
+def test_unknown_shortcut_location_is_rejected(tmp_path):
+    from eagle_intake_shelf import launcher
+
+    try:
+        launcher.shortcut_targets(
+            ["taskbar"],
+            desktop_dir=tmp_path / "Desktop",
+            start_menu_dir=tmp_path / "Programs",
+            startup_dir=tmp_path / "Startup",
+        )
+    except ValueError as exc:
+        assert "taskbar" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
