@@ -9,8 +9,8 @@ import os
 from PySide6.QtCore import Qt, QPoint, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QStackedWidget,
-    QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QPushButton,
+    QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .config import ShelfConfig
@@ -20,7 +20,7 @@ from .review_view import ReviewView
 from .item_view import ItemView
 from .stack_preview import StackPreview
 from .worker import Worker
-from . import runner_bridge, staging, shelf_models
+from . import runner_bridge, staging, shelf_models, saved_shelves
 from .instruction_parser import parse_instruction
 from .log import get_logger
 
@@ -41,6 +41,12 @@ class MainWindow(QWidget):
         self._worker: Worker | None = None
         self._collapsed = False
         self._expanded_size = None  # remembered before collapsing
+        # Saved-shelf identity for the current working set.
+        self._shelf_id: str | None = None
+        self._shelf_name = "New shelf"
+        self._shelf_status = "draft"
+        self._staged_paths: list[str] = []
+        self._proposal_path: str | None = None
 
         self.setWindowTitle("Eagle Intake Shelf")
         flags = Qt.FramelessWindowHint | Qt.Tool
@@ -90,8 +96,8 @@ class MainWindow(QWidget):
         self._settings_btn.clicked.connect(self.settingsRequested.emit)
         close_btn = QPushButton("✕")
         close_btn.setObjectName("IconButton")
-        close_btn.setToolTip("Hide to tray")
-        close_btn.clicked.connect(self._hide_to_tray)
+        close_btn.setToolTip("Close shelf (save / discard)")
+        close_btn.clicked.connect(self._close_shelf)
         bar.addWidget(title)
         bar.addStretch(1)
         bar.addWidget(self._collapse_btn)
@@ -99,6 +105,22 @@ class MainWindow(QWidget):
         bar.addWidget(self._settings_btn)
         bar.addWidget(close_btn)
         root.addWidget(title_bar)
+
+        # Shelf header: name + rename + status badge.
+        header = QHBoxLayout()
+        self._shelf_name_label = QLabel(self._shelf_name)
+        self._shelf_name_label.setObjectName("ShelfName")
+        self._rename_btn = QPushButton("✎")
+        self._rename_btn.setObjectName("IconButton")
+        self._rename_btn.setToolTip("Rename shelf")
+        self._rename_btn.clicked.connect(self._rename_shelf)
+        self._status_badge = QLabel(self._shelf_status)
+        self._status_badge.setObjectName("StatusBadge")
+        header.addWidget(self._shelf_name_label)
+        header.addWidget(self._rename_btn)
+        header.addStretch(1)
+        header.addWidget(self._status_badge)
+        root.addLayout(header)
 
         # Collapsed-mode stack preview (hidden until collapsed).
         self._stack_preview = StackPreview()
@@ -211,7 +233,7 @@ class MainWindow(QWidget):
         if not self._candidate_paths:
             self._set_state("IDLE")
             if self.config.close_when_empty and not self._collapsed:
-                self._hide_to_tray()
+                self._peek_hide()
 
     def _on_create_proposal(self) -> None:
         if not self._candidate_paths:
@@ -235,12 +257,17 @@ class MainWindow(QWidget):
                 expected_count=self.config.expected_count,
                 live_dupe_check=True,
             )
-            return result
+            return {"staged": staged, "result": result}
 
         self._run_worker(job, self._on_proposal_ready)
 
-    def _on_proposal_ready(self, result: runner_bridge.ProposalResult) -> None:
+    def _on_proposal_ready(self, payload: dict) -> None:
+        staged = payload["staged"]
+        result = payload["result"]
         self._proposal_result = result
+        self._staged_paths = [f["dest"] for f in staged.get("files", [])]
+        self._proposal_path = result.proposal_json_path
+        self._set_shelf_status("proposed")
         self._review.load(result.proposal, result.proposal_md_path)
         self._set_state("REVIEW")
 
@@ -282,6 +309,8 @@ class MainWindow(QWidget):
         self._open_audit_btn.setVisible(has_audit)
         self._copy_audit_btn.setVisible(has_audit)
         self._copy_audit_btn.setText("Copy audit log path")
+        if not view.aborted:
+            self._set_shelf_status("validated")
         self._status_back.setText("Done")
         self._set_state("DONE")
 
@@ -336,11 +365,101 @@ class MainWindow(QWidget):
 
     # -- misc ----------------------------------------------------------------
     def _reset(self) -> None:
+        """Clear the working set AND start a fresh, unsaved shelf identity."""
         self._candidate_paths = []
         self._proposal_result = None
+        self._staged_paths = []
+        self._proposal_path = None
+        self._last_audit_path = None
+        self._shelf_id = None
+        self._shelf_name = "New shelf"
+        self._shelf_status = "draft"
         self._instruction.clear()
+        self._update_shelf_header()
         self._refresh_shelf()
         self._set_state("IDLE")
+
+    # -- saved shelves -------------------------------------------------------
+    def _update_shelf_header(self) -> None:
+        self._shelf_name_label.setText(self._shelf_name)
+        self._status_badge.setText(self._shelf_status)
+
+    def _set_shelf_status(self, status: str) -> None:
+        self._shelf_status = status
+        self._update_shelf_header()
+        # Keep an existing saved record in sync as the status advances.
+        if self._shelf_id:
+            self.save_current_shelf(announce=False)
+
+    def _rename_shelf(self) -> None:
+        name, ok = QInputDialog.getText(self, "Rename shelf", "Shelf name:",
+                                        text=self._shelf_name)
+        if ok and name.strip():
+            self._shelf_name = name.strip()
+            self._update_shelf_header()
+            if self._shelf_id:
+                self.save_current_shelf(announce=False)
+
+    def _default_shelf_name(self) -> str:
+        if self._candidate_paths:
+            base = os.path.basename(self._candidate_paths[0].rstrip("/\\"))
+            return base or "Untitled shelf"
+        return "Untitled shelf"
+
+    def save_current_shelf(self, announce: bool = True) -> "saved_shelves.SavedShelf | None":
+        """Persist the current working set as a saved shelf (local-only, no Eagle)."""
+        if not self._candidate_paths and not self._staged_paths:
+            return None
+        if self._shelf_name in ("", "New shelf"):
+            self._shelf_name = self._default_shelf_name()
+        existing = saved_shelves.load(self._shelf_id) if self._shelf_id else None
+        if existing is None:
+            shelf = saved_shelves.SavedShelf.create(
+                display_name=self._shelf_name,
+                source_paths=self._candidate_paths,
+                staged_paths=self._staged_paths,
+                instruction=self._instruction.instruction(),
+                status=self._shelf_status,
+            )
+        else:
+            shelf = existing
+            shelf.display_name = self._shelf_name
+            shelf.source_paths = list(self._candidate_paths)
+            shelf.staged_paths = list(self._staged_paths)
+            shelf.instruction = self._instruction.instruction()
+            shelf.status = self._shelf_status
+        shelf.proposal_path = self._proposal_path
+        shelf.audit_log_path = self._last_audit_path
+        saved_shelves.save(shelf)
+        self._shelf_id = shelf.shelf_id
+        self._update_shelf_header()
+        if announce:
+            log.info("Shelf saved: %s", shelf.shelf_id)
+        return shelf
+
+    def reopen_shelf(self, shelf_id: str) -> None:
+        """Restore a saved shelf into the current view."""
+        shelf = saved_shelves.load(shelf_id)
+        if not shelf:
+            QMessageBox.warning(self, "Saved shelves", "That shelf could not be loaded.")
+            return
+        self._shelf_id = shelf.shelf_id
+        self._shelf_name = shelf.display_name
+        self._shelf_status = shelf.status if shelf.status != "archived" else "draft"
+        self._proposal_path = shelf.proposal_path
+        self._last_audit_path = shelf.audit_log_path
+        self._staged_paths = list(shelf.staged_paths)
+        self._candidate_paths = shelf.restore_paths()
+        self._instruction.setPlainText(shelf.instruction)
+        self._proposal_result = None
+        self._update_shelf_header()
+        self._refresh_shelf()
+        self._set_state("COLLECTED" if self._candidate_paths else "IDLE")
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        log.info("Reopened shelf %s (%d items restored)", shelf_id,
+                 len(self._candidate_paths))
 
     # -- collapsed / expanded shelf -----------------------------------------
     def toggle_collapsed(self) -> None:
@@ -390,14 +509,38 @@ class MainWindow(QWidget):
         if view is not None:
             view.set_view_mode(mode)
 
-    def _hide_to_tray(self) -> None:
+    def _peek_hide(self) -> None:
+        """Hide to tray WITHOUT touching the working set (quick toggle/peek)."""
         self._save_position()
+        self.hide()
+        self.closedToTray.emit()
+
+    def _close_shelf(self) -> None:
+        """Close the shelf: save or prompt if it has items, then reset and hide."""
+        has_items = bool(self._candidate_paths or self._staged_paths)
+        if has_items:
+            if self.config.save_when_closed:
+                self.save_current_shelf(announce=True)
+            else:
+                choice = QMessageBox.question(
+                    self, "Close shelf",
+                    "This shelf has items. Save it before closing?",
+                    QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel,
+                    QMessageBox.Save,
+                )
+                if choice == QMessageBox.Cancel:
+                    return
+                if choice == QMessageBox.Save:
+                    self.save_current_shelf(announce=True)
+                # Discard: fall through without saving.
+        self._save_position()
+        self._reset()
         self.hide()
         self.closedToTray.emit()
 
     def toggle_visibility(self) -> None:
         if self.isVisible():
-            self._hide_to_tray()
+            self._peek_hide()
         else:
             self.show()
             self.raise_()
@@ -426,8 +569,6 @@ class MainWindow(QWidget):
         self.config.save_window_position(pos.x(), pos.y())
 
     def closeEvent(self, event):
-        # Treat window close as hide-to-tray (app exits only via tray Quit).
-        self._save_position()
+        # Treat window close as "close shelf" (save/prompt); app exits via tray Quit.
         event.ignore()
-        self.hide()
-        self.closedToTray.emit()
+        self._close_shelf()

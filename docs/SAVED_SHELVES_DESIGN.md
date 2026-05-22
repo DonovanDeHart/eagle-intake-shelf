@@ -1,8 +1,14 @@
-# Saved Shelves — Design (v1 design only, not yet implemented)
+# Saved Shelves — Design
 
-> **Status: DESIGN.** This documents the architecture for saved shelves. No saving/
-> loading code ships yet. It is captured here first so implementation is a small,
-> reviewable follow-up. Nothing here performs Eagle writes.
+> **Status: IMPLEMENTED (v1).** Saved shelves ship in `saved_shelves.py` with UI in
+> `main_window.py`, tray support in `tray.py`, and management in `shelves_dialog.py`.
+> Nothing here performs Eagle writes — it is purely local bookkeeping.
+>
+> **Storage note:** v1 uses the repo/app-local path
+> `B:/AI/Tools/EagleIntakeShelf/data/shelves/<shelf_id>.json` (git-ignored), rather than
+> the `Eagle_Inbox/_saved_shelves/` location originally sketched below. The per-shelf JSON
+> record (not a separate index file) is the source of truth; `list_index()` scans the
+> directory. The schema and lifecycle below are accurate.
 
 ## 1. Why
 

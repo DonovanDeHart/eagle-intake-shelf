@@ -113,6 +113,19 @@ def _build_qss(p: dict) -> str:
         color: {p['safe']};
         font-weight: 600;
     }}
+    #StatusBadge {{
+        background: {p['panel']};
+        color: {p['muted']};
+        border: 1px solid {p['card_border']};
+        border-radius: 8px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 600;
+    }}
+    #ShelfName {{
+        font-weight: 600;
+        color: {p['text']};
+    }}
     QPushButton {{
         background: {p['panel']};
         color: {p['text']};

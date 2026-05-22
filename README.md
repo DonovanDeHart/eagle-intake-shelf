@@ -94,9 +94,39 @@ Open with the ⚙ button or the tray's **Settings…**:
   permanently disabled in v1 and gated behind a separate approval.
 
 ### Saved shelves
-Design is documented in [docs/SAVED_SHELVES_DESIGN.md](docs/SAVED_SHELVES_DESIGN.md). The
-*Save shelf when closed with items* setting is present now; the save/restore behavior and
-the tray "Saved shelves" submenu are a planned follow-up (no Eagle writes involved).
+A **saved shelf** is a parked working set: the files you dropped, your instruction text,
+the shelf's name and status, and pointers to any proposal/audit it generated. It lets you
+close a work-in-progress and pick it up later without re-dropping files.
+
+**What's saved:** shelf id, display name, created/updated timestamps, status, original
+source paths, staged file references (if a proposal was generated), instruction text,
+proposal path, audit-log path, item count, and a per-type file summary. Binaries are
+**never** copied into the store — only referenced by path.
+
+**Statuses:** `draft` (items, no proposal) → `proposed` (proposal generated) →
+`validated` (dry-run validated). `imported` is reserved for the future, separately-gated
+live-import path and is unreachable in v1; `archived` hides a shelf from the recent list.
+
+**Save:** click the **✕** (close) button or close the window. If the shelf has items you
+get a **Save / Discard / Cancel** prompt — or, if *Save shelf when closed with items* is
+enabled in Settings, it saves automatically. The quick show/hide hotkey just peeks; it
+never discards. Rename the shelf any time with the **✎** button; the status badge sits at
+the top-right.
+
+**Restore:** open the tray menu → **Saved Shelves** and pick a recent shelf to reopen it
+(files, instruction, name, and status are restored). **Manage saved shelves…** lets you
+reopen, rename, archive, or delete (delete asks for confirmation and only removes the
+shelf *record* — your files and any staged copies are untouched).
+
+**Where they live:** `B:\AI\Tools\EagleIntakeShelf\data\shelves\*.json` (local, git-
+ignored). Use **Open saved shelves folder** in the tray to browse them.
+
+**How this differs from importing into Eagle:** saving a shelf is purely local
+bookkeeping — it makes **no** Eagle calls and writes nothing to your library. Importing
+into Eagle only ever happens through Create Proposal → review → Validate Dry Run, and even
+that is dry-run only in v1 (no writes until the separately-approved go-live).
+
+Architecture details: [docs/SAVED_SHELVES_DESIGN.md](docs/SAVED_SHELVES_DESIGN.md).
 
 ---
 

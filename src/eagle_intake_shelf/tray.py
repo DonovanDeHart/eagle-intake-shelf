@@ -5,6 +5,8 @@ from PySide6.QtCore import Signal, QObject
 from PySide6.QtGui import QAction, QIcon, QPixmap, QColor, QPainter
 from PySide6.QtWidgets import QSystemTrayIcon, QMenu
 
+from . import saved_shelves
+
 
 def _fallback_icon() -> QIcon:
     """A simple programmatic icon so the app needs no asset file in v1."""
@@ -25,6 +27,9 @@ class Tray(QObject):
     hideRequested = Signal()
     openAuditRequested = Signal()
     settingsRequested = Signal()
+    reopenShelfRequested = Signal(str)     # shelf_id
+    openShelvesFolderRequested = Signal()
+    manageShelvesRequested = Signal()
     quitRequested = Signal()
 
     def __init__(self, parent=None):
@@ -46,12 +51,39 @@ class Tray(QObject):
         menu.addAction(self._act_show)
         menu.addAction(self._act_hide)
         menu.addSeparator()
+
+        # Saved Shelves submenu (rebuilt each time it is shown).
+        self._shelves_menu = QMenu("Saved Shelves", menu)
+        self._shelves_menu.aboutToShow.connect(self._rebuild_shelves_menu)
+        menu.addMenu(self._shelves_menu)
+
         menu.addAction(self._act_settings)
         menu.addAction(self._act_audit)
         menu.addSeparator()
         menu.addAction(self._act_quit)
         self._icon.setContextMenu(menu)
         self._icon.activated.connect(self._on_activated)
+
+    def _rebuild_shelves_menu(self) -> None:
+        m = self._shelves_menu
+        m.clear()
+        rows = saved_shelves.list_index()
+        if not rows:
+            empty = m.addAction("(no saved shelves)")
+            empty.setEnabled(False)
+        else:
+            for row in rows[:10]:  # recent
+                label = f"{row['display_name']}  ·  {row['status']} ({row['item_count']})"
+                act = m.addAction(label)
+                act.triggered.connect(
+                    lambda checked=False, sid=row["shelf_id"]:
+                    self.reopenShelfRequested.emit(sid)
+                )
+        m.addSeparator()
+        open_folder = m.addAction("Open saved shelves folder")
+        open_folder.triggered.connect(self.openShelvesFolderRequested.emit)
+        manage = m.addAction("Manage saved shelves…")
+        manage.triggered.connect(self.manageShelvesRequested.emit)
 
     def show(self) -> None:
         self._icon.show()

@@ -11,7 +11,8 @@ from .main_window import MainWindow
 from .tray import Tray
 from .hotkey import GlobalHotkey
 from .settings_dialog import SettingsDialog
-from . import theme
+from .shelves_dialog import ShelvesManagerDialog
+from . import theme, saved_shelves
 from .log import get_logger
 
 log = get_logger("app")
@@ -56,6 +57,24 @@ def run() -> int:
 
     tray.settingsRequested.connect(open_settings)
     window.settingsRequested.connect(open_settings)
+
+    # Saved shelves (tray)
+    def open_shelves_folder():
+        import os
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtCore import QUrl
+        folder = saved_shelves.store_dir()
+        os.makedirs(folder, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+    def manage_shelves():
+        dlg = ShelvesManagerDialog(parent=window)
+        if dlg.exec() and dlg.reopen_shelf_id:
+            window.reopen_shelf(dlg.reopen_shelf_id)
+
+    tray.reopenShelfRequested.connect(window.reopen_shelf)
+    tray.openShelvesFolderRequested.connect(open_shelves_folder)
+    tray.manageShelvesRequested.connect(manage_shelves)
     window.closedToTray.connect(
         lambda: tray.notify("Eagle Intake Shelf", "Still running in the tray.")
     )

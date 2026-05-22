@@ -11,6 +11,9 @@ __pycache__/
 logs/
 *.log
 
+# Local saved-shelves store (user data, references only)
+data/
+
 # Never commit staged candidate binaries (these live under B:\AI\Staging anyway,
 # but guard against accidental copies inside the repo)
 intake_*/
