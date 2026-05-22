@@ -13,6 +13,7 @@ from .hotkey import GlobalHotkey
 from .settings_dialog import SettingsDialog
 from .shelves_dialog import ShelvesManagerDialog
 from . import theme, saved_shelves
+from .single_instance import SingleInstanceGuard
 from .log import get_logger
 
 log = get_logger("app")
@@ -24,75 +25,93 @@ class _HotkeyBridge(QObject):
 
 
 def run() -> int:
+    instance_guard = SingleInstanceGuard()
+    if not instance_guard.acquire():
+        log.info("Another Eagle Intake Shelf instance is already running; exiting.")
+        return 0
+
     app = QApplication(sys.argv)
-    app.setApplicationName("Eagle Intake Shelf")
-    app.setQuitOnLastWindowClosed(False)  # live in the tray
+    tray = None
+    try:
+        app.setApplicationName("Eagle Intake Shelf")
+        app.setQuitOnLastWindowClosed(False)  # live in the tray
 
-    config = ShelfConfig.load()
-    theme.apply_theme(app, config.theme)
-    window = MainWindow(config)
-    tray = Tray(parent=app)
+        config = ShelfConfig.load()
+        theme.apply_theme(app, config.theme)
+        window = MainWindow(config)
+        tray = Tray(parent=app)
 
-    if not QSystemTrayIcon.isSystemTrayAvailable():
-        log.warning("System tray not available; showing window directly.")
-    tray.show()
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            log.warning("System tray not available; showing window directly.")
+        tray.show()
 
-    # Tray wiring
-    tray.toggleRequested.connect(window.toggle_visibility)
-    tray.showRequested.connect(lambda: (window.show(), window.raise_(), window.activateWindow()))
-    tray.hideRequested.connect(window.hide)
-    tray.openAuditRequested.connect(window.open_last_audit)
-    tray.quitRequested.connect(app.quit)
+        # Tray wiring
+        tray.toggleRequested.connect(window.toggle_visibility)
+        tray.showRequested.connect(lambda: (window.show(), window.raise_(), window.activateWindow()))
+        tray.hideRequested.connect(window.hide)
+        tray.openAuditRequested.connect(window.open_last_audit)
+        tray.quitRequested.connect(app.quit)
 
-    # Settings (from tray menu or the title-bar gear)
-    def open_settings():
-        dlg = SettingsDialog(config, parent=window)
-        if dlg.exec():
-            theme.apply_theme(app, config.theme)
-            # Sync always-on-top with the pin control (its toggle handles the flags).
-            window.set_always_on_top(bool(config.window.get("always_on_top", True)))
-            window.apply_view_mode(config.default_view_mode)
-            log.info("Settings applied (theme=%s, view=%s)",
-                     config.theme, config.default_view_mode)
+        # Settings (from tray menu or the title-bar gear)
+        def open_settings():
+            dlg = SettingsDialog(config, parent=window)
+            if dlg.exec():
+                theme.apply_theme(app, config.theme)
+                # Sync always-on-top with the pin control (its toggle handles the flags).
+                window.set_always_on_top(bool(config.window.get("always_on_top", True)))
+                window.apply_view_mode(config.default_view_mode)
+                log.info("Settings applied (theme=%s, view=%s)",
+                         config.theme, config.default_view_mode)
 
-    tray.settingsRequested.connect(open_settings)
-    window.settingsRequested.connect(open_settings)
+        tray.settingsRequested.connect(open_settings)
+        window.settingsRequested.connect(open_settings)
 
-    # Saved shelves (tray)
-    def open_shelves_folder():
-        import os
-        from PySide6.QtGui import QDesktopServices
-        from PySide6.QtCore import QUrl
-        folder = saved_shelves.store_dir()
-        os.makedirs(folder, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+        # Saved shelves (tray)
+        def open_shelves_folder():
+            import os
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            folder = saved_shelves.store_dir()
+            os.makedirs(folder, exist_ok=True)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
-    def manage_shelves():
-        dlg = ShelvesManagerDialog(parent=window)
-        if dlg.exec() and dlg.reopen_shelf_id:
-            window.reopen_shelf(dlg.reopen_shelf_id)
+        def manage_shelves():
+            dlg = ShelvesManagerDialog(parent=window)
+            if dlg.exec() and dlg.reopen_shelf_id:
+                window.reopen_shelf(dlg.reopen_shelf_id)
 
-    tray.reopenShelfRequested.connect(window.reopen_shelf)
-    tray.openShelvesFolderRequested.connect(open_shelves_folder)
-    tray.manageShelvesRequested.connect(manage_shelves)
-    window.closedToTray.connect(
-        lambda: tray.notify("Eagle Intake Shelf", "Still running in the tray.")
-    )
+        tray.reopenShelfRequested.connect(window.reopen_shelf)
+        tray.openShelvesFolderRequested.connect(open_shelves_folder)
+        tray.manageShelvesRequested.connect(manage_shelves)
+        window.closedToTray.connect(
+            lambda: tray.notify("Eagle Intake Shelf", "Still running in the tray.")
+        )
 
-    # Global hotkey (queued onto the UI thread)
-    bridge = _HotkeyBridge()
-    bridge.fired.connect(window.toggle_visibility, Qt.QueuedConnection)
-    hk = GlobalHotkey(config.hotkey, bridge.fired.emit)
-    hk.start()
-    app.aboutToQuit.connect(hk.stop)
+        # Global hotkey (queued onto the UI thread)
+        bridge = _HotkeyBridge()
+        bridge.fired.connect(window.toggle_visibility, Qt.QueuedConnection)
+        hk = GlobalHotkey(config.hotkey, bridge.fired.emit)
+        hk.start()
 
-    window.show()
-    window.raise_()
-    window.activateWindow()
+        def cleanup():
+            hk.stop()
+            if tray is not None:
+                tray.hide()
+            instance_guard.release()
 
-    log.info("Eagle Intake Shelf started (live_writes_enabled=%s)",
-             config.live_writes_enabled)
-    return app.exec()
+        app.aboutToQuit.connect(cleanup)
+
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+        log.info("Eagle Intake Shelf started (live_writes_enabled=%s)",
+                 config.live_writes_enabled)
+        return app.exec()
+    finally:
+        if tray is not None:
+            tray.hide()
+        instance_guard.release()
 
 
 if __name__ == "__main__":

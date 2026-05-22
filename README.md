@@ -110,6 +110,9 @@ cd B:\AI\Tools\EagleIntakeShelf
 
 - If nothing appears, check the tray overflow area first; the shelf may already be
   running in the system tray.
+- If duplicate tray icons appear after repeated launches, quit the shelf from the tray
+  menu. If stale icons remain, kill stale `pythonw.exe` processes for
+  `B:\AI\Tools\EagleIntakeShelf\.venv\Scripts\pythonw.exe`, then relaunch.
 - If the shortcut does nothing, rerun first install from `B:\AI\Tools\EagleIntakeShelf`
   and confirm `.venv\Scripts\pythonw.exe` exists.
 - If PowerShell blocks `run_shelf.ps1`, double-click `scripts\run_shelf.cmd` or run:

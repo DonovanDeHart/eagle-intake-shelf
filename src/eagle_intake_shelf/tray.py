@@ -88,6 +88,9 @@ class Tray(QObject):
     def show(self) -> None:
         self._icon.show()
 
+    def hide(self) -> None:
+        self._icon.hide()
+
     def _on_activated(self, reason):
         if reason == QSystemTrayIcon.Trigger:  # left click
             self.toggleRequested.emit()
