@@ -9,7 +9,8 @@ import os
 from PySide6.QtCore import Qt, QPoint, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QStackedWidget,
+    QVBoxLayout, QWidget,
 )
 
 from .config import ShelfConfig
@@ -26,6 +27,7 @@ log = get_logger("main_window")
 
 class MainWindow(QWidget):
     closedToTray = Signal()
+    settingsRequested = Signal()
 
     def __init__(self, config: ShelfConfig):
         super().__init__()
@@ -41,35 +43,53 @@ class MainWindow(QWidget):
         if config.window.get("always_on_top", True):
             flags |= Qt.WindowStaysOnTopHint
         self.setWindowFlags(flags)
-        self.resize(config.window.get("width", 320), config.window.get("height", 420))
+        self.setAttribute(Qt.WA_TranslucentBackground)  # let #Card show rounded corners
+        self.resize(config.window.get("width", 340), config.window.get("height", 460))
         self._restore_position()
 
         self._build_ui()
 
     # -- UI construction -----------------------------------------------------
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(8, 8, 8, 8)
+        # Translucent window holds a single rounded card; the gap leaves room for
+        # the rounded corners to read as a floating shelf.
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(10, 10, 10, 10)
+        self._card = QFrame()
+        self._card.setObjectName("Card")
+        outer.addWidget(self._card)
 
-        # Title bar (drag handle + pin + close-to-tray)
-        bar = QHBoxLayout()
+        root = QVBoxLayout(self._card)
+        root.setContentsMargins(14, 12, 14, 14)
+        root.setSpacing(10)
+
+        # Title bar (drag handle + pin + settings + close-to-tray)
+        title_bar = QWidget()
+        title_bar.setObjectName("TitleBar")
+        bar = QHBoxLayout(title_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
         title = QLabel("🪶 Eagle Intake Shelf")
-        title.setStyleSheet("font-weight: bold;")
+        title.setObjectName("TitleLabel")
         self._pin = QPushButton("📌")
+        self._pin.setObjectName("IconButton")
         self._pin.setCheckable(True)
         self._pin.setChecked(self.config.window.get("always_on_top", True))
-        self._pin.setFixedWidth(28)
         self._pin.setToolTip("Always on top")
         self._pin.toggled.connect(self._toggle_on_top)
+        self._settings_btn = QPushButton("⚙")
+        self._settings_btn.setObjectName("IconButton")
+        self._settings_btn.setToolTip("Settings")
+        self._settings_btn.clicked.connect(self.settingsRequested.emit)
         close_btn = QPushButton("✕")
-        close_btn.setFixedWidth(28)
+        close_btn.setObjectName("IconButton")
         close_btn.setToolTip("Hide to tray")
         close_btn.clicked.connect(self._hide_to_tray)
         bar.addWidget(title)
         bar.addStretch(1)
         bar.addWidget(self._pin)
+        bar.addWidget(self._settings_btn)
         bar.addWidget(close_btn)
-        root.addLayout(bar)
+        root.addWidget(title_bar)
 
         self._stack = QStackedWidget()
         root.addWidget(self._stack, 1)
@@ -77,14 +97,18 @@ class MainWindow(QWidget):
         # --- Page 0: intake ---
         intake = QWidget()
         il = QVBoxLayout(intake)
+        il.setContentsMargins(0, 0, 0, 0)
+        il.setSpacing(8)
         self._drop = DropArea()
         self._drop.pathsDropped.connect(self._on_paths_dropped)
         il.addWidget(self._drop, 1)
-        il.addWidget(QLabel("Instruction (optional):"))
+        instr_label = QLabel("Instruction (optional)")
+        instr_label.setObjectName("SectionLabel")
+        il.addWidget(instr_label)
         self._instruction = InstructionBox()
         il.addWidget(self._instruction)
         self._create_btn = QPushButton("Create Proposal")
-        self._create_btn.setStyleSheet("font-weight: bold;")
+        self._create_btn.setObjectName("Primary")
         self._create_btn.setEnabled(False)
         self._create_btn.clicked.connect(self._on_create_proposal)
         il.addWidget(self._create_btn)

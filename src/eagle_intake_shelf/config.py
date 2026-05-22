@@ -14,7 +14,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]  # .../EagleIntakeShelf
 _CONFIG_DIR = _REPO_ROOT / "config"
 
 DEFAULTS = {
-    "window": {"width": 320, "height": 420, "last_x": None, "last_y": None,
+    "window": {"width": 340, "height": 460, "last_x": None, "last_y": None,
                "always_on_top": True},
     "hotkey": "ctrl+alt+e",
     "inbox_root": "B:/AI/Staging/Eagle_Inbox",
@@ -22,6 +22,13 @@ DEFAULTS = {
     "expected_count": 346,
     "folder_recurse_depth": 1,
     "live_writes_enabled": False,
+    # UX / settings
+    "theme": "Midnight Plum",
+    "run_at_startup": False,
+    "close_when_empty": False,
+    "save_when_closed": True,
+    "default_view_mode": "grid",   # "grid" | "list"
+    "show_developer_paths": False,
 }
 
 
@@ -34,6 +41,12 @@ class ShelfConfig:
     expected_count: int = DEFAULTS["expected_count"]
     folder_recurse_depth: int = DEFAULTS["folder_recurse_depth"]
     live_writes_enabled: bool = DEFAULTS["live_writes_enabled"]
+    theme: str = DEFAULTS["theme"]
+    run_at_startup: bool = DEFAULTS["run_at_startup"]
+    close_when_empty: bool = DEFAULTS["close_when_empty"]
+    save_when_closed: bool = DEFAULTS["save_when_closed"]
+    default_view_mode: str = DEFAULTS["default_view_mode"]
+    show_developer_paths: bool = DEFAULTS["show_developer_paths"]
     _source_path: Optional[str] = None
 
     @classmethod
@@ -50,15 +63,21 @@ class ShelfConfig:
                 return cfg
         return cls()
 
-    def save_window_position(self, x: int, y: int) -> None:
-        """Persist the last window position to shelf_config.json (best-effort)."""
-        self.window["last_x"] = x
-        self.window["last_y"] = y
+    def to_dict(self) -> dict:
+        return {k: v for k, v in asdict(self).items() if not k.startswith("_")}
+
+    def save(self) -> None:
+        """Persist the full config to shelf_config.json (best-effort)."""
         target = _CONFIG_DIR / "shelf_config.json"
         try:
-            data = {k: v for k, v in asdict(self).items() if not k.startswith("_")}
             with open(target, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
+                json.dump(self.to_dict(), f, indent=2)
             self._source_path = str(target)
         except OSError:
             pass
+
+    def save_window_position(self, x: int, y: int) -> None:
+        """Persist the last window position."""
+        self.window["last_x"] = x
+        self.window["last_y"] = y
+        self.save()

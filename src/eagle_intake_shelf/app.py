@@ -10,6 +10,7 @@ from .config import ShelfConfig
 from .main_window import MainWindow
 from .tray import Tray
 from .hotkey import GlobalHotkey
+from . import theme
 from .log import get_logger
 
 log = get_logger("app")
@@ -26,6 +27,7 @@ def run() -> int:
     app.setQuitOnLastWindowClosed(False)  # live in the tray
 
     config = ShelfConfig.load()
+    theme.apply_theme(app, config.theme)
     window = MainWindow(config)
     tray = Tray(parent=app)
 

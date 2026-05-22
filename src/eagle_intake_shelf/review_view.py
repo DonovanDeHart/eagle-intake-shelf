@@ -49,9 +49,7 @@ class ReviewView(QWidget):
 
         # Safety line shown before validation.
         self._safety = QLabel("Dry-run mode: no Eagle writes will occur.")
-        self._safety.setStyleSheet(
-            "color: #2e7d32; font-weight: bold; padding: 2px 0;"
-        )
+        self._safety.setObjectName("SafetyLabel")
         self._safety.setVisible(not live_writes_enabled)
         root.addWidget(self._safety)
 
@@ -81,7 +79,7 @@ class ReviewView(QWidget):
         self._back.clicked.connect(self.backClicked.emit)
         # Label is safety-forward when live writes are disabled.
         self._approve = QPushButton(self._action_label())
-        self._approve.setStyleSheet("font-weight: bold;")
+        self._approve.setObjectName("Primary")
         self._approve.clicked.connect(self.approveClicked.emit)
         buttons.addWidget(self._back)
         buttons.addWidget(self._approve)

@@ -30,6 +30,7 @@ class DropArea(QFrame):
         layout.addWidget(self._label)
 
         self._badge = QLabel("", self)
+        self._badge.setObjectName("MutedLabel")
         self._badge.setAlignment(Qt.AlignCenter)
         layout.addWidget(self._badge)
 
@@ -37,12 +38,11 @@ class DropArea(QFrame):
 
     # -- styling -------------------------------------------------------------
     def _apply_style(self, active: bool) -> None:
-        border = "#4c8bf5" if active else "#888"
-        bg = "rgba(76,139,245,0.08)" if active else "transparent"
-        self.setStyleSheet(
-            f"#DropArea {{ border: 2px dashed {border}; border-radius: 10px; "
-            f"background: {bg}; }}"
-        )
+        # Colors come from the active theme's QSS via the dynamic `active` property;
+        # we only flip the property and re-polish so the stylesheet re-evaluates.
+        self.setProperty("active", "true" if active else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
 
     def set_count(self, n: int) -> None:
         self._badge.setText(f"{n} file(s) ready" if n else "")

@@ -1,8 +1,8 @@
 {
   "_comment": "Copy this to shelf_config.json and edit. All paths must stay under B:\\AI.",
   "window": {
-    "width": 320,
-    "height": 420,
+    "width": 340,
+    "height": 460,
     "last_x": null,
     "last_y": null,
     "always_on_top": true
@@ -12,5 +12,11 @@
   "runner_dir": "B:/AI/Tools/EagleImportRunner",
   "expected_count": 346,
   "folder_recurse_depth": 1,
-  "live_writes_enabled": false
+  "live_writes_enabled": false,
+  "theme": "Midnight Plum",
+  "run_at_startup": false,
+  "close_when_empty": false,
+  "save_when_closed": true,
+  "default_view_mode": "grid",
+  "show_developer_paths": false
 }
