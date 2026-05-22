@@ -1,0 +1,60 @@
+"""System tray icon and menu."""
+from __future__ import annotations
+
+from PySide6.QtCore import Signal, QObject
+from PySide6.QtGui import QAction, QIcon, QPixmap, QColor, QPainter
+from PySide6.QtWidgets import QSystemTrayIcon, QMenu
+
+
+def _fallback_icon() -> QIcon:
+    """A simple programmatic icon so the app needs no asset file in v1."""
+    pix = QPixmap(32, 32)
+    pix.fill(QColor(0, 0, 0, 0))
+    p = QPainter(pix)
+    p.setBrush(QColor("#4c8bf5"))
+    p.setPen(QColor("#1f4fa3"))
+    p.drawRoundedRect(3, 8, 26, 18, 4, 4)
+    p.drawRect(3, 5, 12, 6)
+    p.end()
+    return QIcon(pix)
+
+
+class Tray(QObject):
+    toggleRequested = Signal()
+    showRequested = Signal()
+    hideRequested = Signal()
+    openAuditRequested = Signal()
+    quitRequested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._icon = QSystemTrayIcon(_fallback_icon(), parent)
+        self._icon.setToolTip("Eagle Intake Shelf")
+
+        menu = QMenu()
+        self._act_show = QAction("Show", menu)
+        self._act_hide = QAction("Hide", menu)
+        self._act_audit = QAction("Open last audit log", menu)
+        self._act_quit = QAction("Quit", menu)
+        self._act_show.triggered.connect(self.showRequested.emit)
+        self._act_hide.triggered.connect(self.hideRequested.emit)
+        self._act_audit.triggered.connect(self.openAuditRequested.emit)
+        self._act_quit.triggered.connect(self.quitRequested.emit)
+        menu.addAction(self._act_show)
+        menu.addAction(self._act_hide)
+        menu.addSeparator()
+        menu.addAction(self._act_audit)
+        menu.addSeparator()
+        menu.addAction(self._act_quit)
+        self._icon.setContextMenu(menu)
+        self._icon.activated.connect(self._on_activated)
+
+    def show(self) -> None:
+        self._icon.show()
+
+    def _on_activated(self, reason):
+        if reason == QSystemTrayIcon.Trigger:  # left click
+            self.toggleRequested.emit()
+
+    def notify(self, title: str, message: str) -> None:
+        self._icon.showMessage(title, message, _fallback_icon())

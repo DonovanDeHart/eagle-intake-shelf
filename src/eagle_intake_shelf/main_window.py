@@ -1,0 +1,306 @@
+"""
+The floating Intake Shelf window: frameless, always-on-top, drag-to-move, with the
+full intake state machine (IDLE -> COLLECTED -> PROPOSING -> REVIEW -> APPLYING -> DONE).
+"""
+from __future__ import annotations
+
+import os
+
+from PySide6.QtCore import Qt, QPoint, Signal
+from PySide6.QtGui import QDesktopServices, QUrl
+from PySide6.QtWidgets import (
+    QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+)
+
+from .config import ShelfConfig
+from .drop_area import DropArea
+from .instruction_box import InstructionBox
+from .review_view import ReviewView
+from .worker import Worker
+from . import runner_bridge, staging
+from .instruction_parser import parse_instruction
+from .log import get_logger
+
+log = get_logger("main_window")
+
+
+class MainWindow(QWidget):
+    closedToTray = Signal()
+
+    def __init__(self, config: ShelfConfig):
+        super().__init__()
+        self.config = config
+        self._candidate_paths: list[str] = []
+        self._proposal_result: runner_bridge.ProposalResult | None = None
+        self._last_audit_path: str | None = None
+        self._drag_offset: QPoint | None = None
+        self._worker: Worker | None = None
+
+        self.setWindowTitle("Eagle Intake Shelf")
+        flags = Qt.FramelessWindowHint | Qt.Tool
+        if config.window.get("always_on_top", True):
+            flags |= Qt.WindowStaysOnTopHint
+        self.setWindowFlags(flags)
+        self.resize(config.window.get("width", 320), config.window.get("height", 420))
+        self._restore_position()
+
+        self._build_ui()
+
+    # -- UI construction -----------------------------------------------------
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 8, 8, 8)
+
+        # Title bar (drag handle + pin + close-to-tray)
+        bar = QHBoxLayout()
+        title = QLabel("🪶 Eagle Intake Shelf")
+        title.setStyleSheet("font-weight: bold;")
+        self._pin = QPushButton("📌")
+        self._pin.setCheckable(True)
+        self._pin.setChecked(self.config.window.get("always_on_top", True))
+        self._pin.setFixedWidth(28)
+        self._pin.setToolTip("Always on top")
+        self._pin.toggled.connect(self._toggle_on_top)
+        close_btn = QPushButton("✕")
+        close_btn.setFixedWidth(28)
+        close_btn.setToolTip("Hide to tray")
+        close_btn.clicked.connect(self._hide_to_tray)
+        bar.addWidget(title)
+        bar.addStretch(1)
+        bar.addWidget(self._pin)
+        bar.addWidget(close_btn)
+        root.addLayout(bar)
+
+        self._stack = QStackedWidget()
+        root.addWidget(self._stack, 1)
+
+        # --- Page 0: intake ---
+        intake = QWidget()
+        il = QVBoxLayout(intake)
+        self._drop = DropArea()
+        self._drop.pathsDropped.connect(self._on_paths_dropped)
+        il.addWidget(self._drop, 1)
+        il.addWidget(QLabel("Instruction (optional):"))
+        self._instruction = InstructionBox()
+        il.addWidget(self._instruction)
+        self._create_btn = QPushButton("Create Proposal")
+        self._create_btn.setStyleSheet("font-weight: bold;")
+        self._create_btn.setEnabled(False)
+        self._create_btn.clicked.connect(self._on_create_proposal)
+        il.addWidget(self._create_btn)
+        self._clear_btn = QPushButton("Clear")
+        self._clear_btn.clicked.connect(self._reset)
+        il.addWidget(self._clear_btn)
+        self._stack.addWidget(intake)
+
+        # --- Page 1: review ---
+        self._review = ReviewView()
+        self._review.backClicked.connect(self._reset)
+        self._review.approveClicked.connect(self._on_approve)
+        self._stack.addWidget(self._review)
+
+        # --- Page 2: busy/result ---
+        self._status_page = QWidget()
+        sl = QVBoxLayout(self._status_page)
+        self._status_label = QLabel("")
+        self._status_label.setWordWrap(True)
+        self._status_label.setAlignment(Qt.AlignTop)
+        self._status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        sl.addWidget(self._status_label, 1)
+        self._open_audit_btn = QPushButton("Open audit log")
+        self._open_audit_btn.setVisible(False)
+        self._open_audit_btn.clicked.connect(self.open_last_audit)
+        sl.addWidget(self._open_audit_btn)
+        self._status_back = QPushButton("Done")
+        self._status_back.clicked.connect(self._reset)
+        sl.addWidget(self._status_back)
+        self._stack.addWidget(self._status_page)
+
+        self._set_state("IDLE")
+
+    # -- state ---------------------------------------------------------------
+    def _set_state(self, state: str) -> None:
+        self._state = state
+        if state in ("IDLE", "COLLECTED"):
+            self._stack.setCurrentIndex(0)
+        elif state == "REVIEW":
+            self._stack.setCurrentIndex(1)
+        else:  # PROPOSING / APPLYING / DONE / ERROR
+            self._stack.setCurrentIndex(2)
+        log.info("state -> %s", state)
+
+    # -- intake handlers -----------------------------------------------------
+    def _on_paths_dropped(self, paths: list[str]) -> None:
+        depth = self.config.folder_recurse_depth
+        expanded = staging.expand_candidates(paths, recurse_depth=depth)
+        self._candidate_paths = expanded
+        self._drop.set_count(len(expanded))
+        self._create_btn.setEnabled(len(expanded) > 0)
+        self._set_state("COLLECTED" if expanded else "IDLE")
+
+    def _on_create_proposal(self) -> None:
+        if not self._candidate_paths:
+            return
+        instruction = self._instruction.instruction()
+        self._show_busy("Staging files and generating proposal…")
+
+        def job():
+            staged = staging.stage_candidates(
+                self._candidate_paths,
+                inbox_root=self.config.inbox_root,
+                instruction=instruction,
+                recurse_depth=self.config.folder_recurse_depth,
+            )
+            # Hints are advisory; recorded alongside the instruction file already.
+            _ = parse_instruction(instruction)
+            result = runner_bridge.create_proposal(
+                staging_folder=staged["payload_folder"],
+                output_prefix=staged["intake_id"],
+                runner_dir=self.config.runner_dir,
+                expected_count=self.config.expected_count,
+                live_dupe_check=True,
+            )
+            return result
+
+        self._run_worker(job, self._on_proposal_ready)
+
+    def _on_proposal_ready(self, result: runner_bridge.ProposalResult) -> None:
+        self._proposal_result = result
+        self._review.load(result.proposal, result.proposal_md_path)
+        self._set_state("REVIEW")
+
+    # -- approve / apply (gated dry-run) -------------------------------------
+    def _on_approve(self) -> None:
+        if not self._proposal_result:
+            return
+        self._show_busy("Running Approve & Import (DRY-RUN — no Eagle writes)…")
+
+        def job():
+            return runner_bridge.apply(
+                proposal_json_path=self._proposal_result.proposal_json_path,
+                expected_count=self.config.expected_count,
+                runner_dir=self.config.runner_dir,
+                live=False,  # GATED: v1 never performs live writes
+            )
+
+        self._run_worker(job, self._on_apply_done)
+
+    def _on_apply_done(self, view: "runner_bridge.ApplyResultView") -> None:
+        self._find_last_audit()
+        if view.aborted:
+            self._status_label.setText(
+                f"<b>Dry-run aborted.</b><br>{view.abort_reason or ''}"
+            )
+        else:
+            self._status_label.setText(
+                "<b>Dry-run complete — no Eagle writes were performed.</b><br><br>"
+                f"Would import: {view.imported_count}<br>"
+                f"Skipped duplicates: {view.deferred_count}<br>"
+                f"Errors: {len(view.errors)}<br><br>"
+                "<i>Live importing is disabled in v1. Enable it via the separately "
+                "approved go-live change.</i>"
+            )
+        self._open_audit_btn.setVisible(bool(self._last_audit_path))
+        self._status_back.setText("Done")
+        self._set_state("DONE")
+
+    # -- worker plumbing -----------------------------------------------------
+    def _run_worker(self, fn, on_success) -> None:
+        self._worker = Worker(fn)
+        self._worker.succeeded.connect(on_success)
+        self._worker.failed.connect(self._on_worker_error)
+        self._worker.start()
+
+    def _on_worker_error(self, message: str) -> None:
+        self._status_label.setText(f"<b>Error</b><br>{message}")
+        self._open_audit_btn.setVisible(False)
+        self._status_back.setText("Back")
+        self._set_state("ERROR")
+
+    def _show_busy(self, message: str) -> None:
+        self._status_label.setText(message)
+        self._open_audit_btn.setVisible(False)
+        self._status_back.setText("Back")
+        self._set_state("PROPOSING")
+
+    # -- audit ---------------------------------------------------------------
+    def _find_last_audit(self) -> None:
+        try:
+            logs_dir = os.path.join(
+                os.path.dirname(self.config.inbox_root.rstrip("/")), "Eagle_Logs"
+            )
+            if not os.path.isdir(logs_dir):
+                return
+            jsons = [os.path.join(logs_dir, f) for f in os.listdir(logs_dir)
+                     if f.endswith(".json")]
+            if jsons:
+                self._last_audit_path = max(jsons, key=os.path.getmtime)
+        except OSError:
+            pass
+
+    def open_last_audit(self) -> None:
+        if not self._last_audit_path:
+            self._find_last_audit()
+        if self._last_audit_path and os.path.exists(self._last_audit_path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self._last_audit_path))
+
+    # -- misc ----------------------------------------------------------------
+    def _reset(self) -> None:
+        self._candidate_paths = []
+        self._proposal_result = None
+        self._drop.set_count(0)
+        self._instruction.clear()
+        self._create_btn.setEnabled(False)
+        self._set_state("IDLE")
+
+    def _toggle_on_top(self, on: bool) -> None:
+        flags = self.windowFlags()
+        if on:
+            flags |= Qt.WindowStaysOnTopHint
+        else:
+            flags &= ~Qt.WindowStaysOnTopHint
+        self.config.window["always_on_top"] = on
+        self.setWindowFlags(flags)
+        self.show()
+
+    def _hide_to_tray(self) -> None:
+        self._save_position()
+        self.hide()
+        self.closedToTray.emit()
+
+    def toggle_visibility(self) -> None:
+        if self.isVisible():
+            self._hide_to_tray()
+        else:
+            self.show()
+            self.raise_()
+            self.activateWindow()
+
+    # -- frameless drag-to-move ---------------------------------------------
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+
+    def mouseMoveEvent(self, event):
+        if self._drag_offset is not None and event.buttons() & Qt.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_offset = None
+
+    def _restore_position(self) -> None:
+        x = self.config.window.get("last_x")
+        y = self.config.window.get("last_y")
+        if isinstance(x, int) and isinstance(y, int):
+            self.move(x, y)
+
+    def _save_position(self) -> None:
+        pos = self.frameGeometry().topLeft()
+        self.config.save_window_position(pos.x(), pos.y())
+
+    def closeEvent(self, event):
+        # Treat window close as hide-to-tray (app exits only via tray Quit).
+        self._save_position()
+        event.ignore()
+        self.hide()
+        self.closedToTray.emit()

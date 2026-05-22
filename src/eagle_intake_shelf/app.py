@@ -1,0 +1,63 @@
+"""Application bootstrap: wires the window, tray, and global hotkey together."""
+from __future__ import annotations
+
+import sys
+
+from PySide6.QtCore import Qt, QObject, Signal
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+
+from .config import ShelfConfig
+from .main_window import MainWindow
+from .tray import Tray
+from .hotkey import GlobalHotkey
+from .log import get_logger
+
+log = get_logger("app")
+
+
+class _HotkeyBridge(QObject):
+    """Marshals the hotkey's background-thread callback onto the Qt thread."""
+    fired = Signal()
+
+
+def run() -> int:
+    app = QApplication(sys.argv)
+    app.setApplicationName("Eagle Intake Shelf")
+    app.setQuitOnLastWindowClosed(False)  # live in the tray
+
+    config = ShelfConfig.load()
+    window = MainWindow(config)
+    tray = Tray(parent=app)
+
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        log.warning("System tray not available; showing window directly.")
+    tray.show()
+
+    # Tray wiring
+    tray.toggleRequested.connect(window.toggle_visibility)
+    tray.showRequested.connect(lambda: (window.show(), window.raise_(), window.activateWindow()))
+    tray.hideRequested.connect(window.hide)
+    tray.openAuditRequested.connect(window.open_last_audit)
+    tray.quitRequested.connect(app.quit)
+    window.closedToTray.connect(
+        lambda: tray.notify("Eagle Intake Shelf", "Still running in the tray.")
+    )
+
+    # Global hotkey (queued onto the UI thread)
+    bridge = _HotkeyBridge()
+    bridge.fired.connect(window.toggle_visibility, Qt.QueuedConnection)
+    hk = GlobalHotkey(config.hotkey, bridge.fired.emit)
+    hk.start()
+    app.aboutToQuit.connect(hk.stop)
+
+    window.show()
+    window.raise_()
+    window.activateWindow()
+
+    log.info("Eagle Intake Shelf started (live_writes_enabled=%s)",
+             config.live_writes_enabled)
+    return app.exec()
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())
