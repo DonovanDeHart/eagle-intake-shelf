@@ -80,17 +80,24 @@ class ReviewView(QWidget):
         self._back = QPushButton("Back")
         self._back.clicked.connect(self.backClicked.emit)
         # Label is safety-forward when live writes are disabled.
-        self._approve = QPushButton(
-            "Validate Dry Run" if not live_writes_enabled else "Approve && Import"
-        )
+        self._approve = QPushButton(self._action_label())
         self._approve.setStyleSheet("font-weight: bold;")
         self._approve.clicked.connect(self.approveClicked.emit)
         buttons.addWidget(self._back)
         buttons.addWidget(self._approve)
         root.addLayout(buttons)
 
+    def _action_label(self) -> str:
+        """Single source of truth for the action button text."""
+        # "&&" renders as a single "&" in a Qt button (mnemonic escaping).
+        return "Validate Dry Run" if not self._live_writes_enabled else "Approve && Import"
+
     def load(self, proposal: dict, md_path: str | None) -> None:
         self._md_path = md_path
+        # Re-assert the safety-forward label + safety line on every render so all
+        # review paths (file-drop, folder-drop, duplicate/unsupported) are identical.
+        self._approve.setText(self._action_label())
+        self._safety.setVisible(not self._live_writes_enabled)
         s = summarize(proposal)
         self._counts.setText(
             f"✅ {s['approved']} to import   "
