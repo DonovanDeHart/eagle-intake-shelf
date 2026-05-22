@@ -1,0 +1,25 @@
+# Local config (copy of the example)
+config/shelf_config.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# App logs
+logs/
+*.log
+
+# Never commit staged candidate binaries (these live under B:\AI\Staging anyway,
+# but guard against accidental copies inside the repo)
+intake_*/
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.pdf
+*.mp3
+*.mp4
+*.doc
+*.docx

@@ -1,0 +1,16 @@
+{
+  "_comment": "Copy this to shelf_config.json and edit. All paths must stay under B:\\AI.",
+  "window": {
+    "width": 320,
+    "height": 420,
+    "last_x": null,
+    "last_y": null,
+    "always_on_top": true
+  },
+  "hotkey": "ctrl+alt+e",
+  "inbox_root": "B:/AI/Staging/Eagle_Inbox",
+  "runner_dir": "B:/AI/Tools/EagleImportRunner",
+  "expected_count": 346,
+  "folder_recurse_depth": 1,
+  "live_writes_enabled": false
+}

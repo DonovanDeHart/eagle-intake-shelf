@@ -1,0 +1,10 @@
+# Eagle Intake Shelf v1 dependencies
+PySide6>=6.6
+
+# Optional: global hotkey support. The app degrades gracefully without these
+# (tray toggle still works). pywin32 is the Windows-native fallback.
+keyboard>=0.13.5 ; platform_system == "Windows"
+pywin32>=306 ; platform_system == "Windows"
+
+# Dev/test
+pytest>=7.0
