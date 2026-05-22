@@ -58,8 +58,45 @@ to exit fully.
 
 ### Autostart (optional)
 
-Put a shortcut to `pythonw.exe -m eagle_intake_shelf` (with the repo `src\` on
-`PYTHONPATH`) in your Windows Startup folder. See [packaging/](packaging/) for notes.
+Toggle **Run at startup** in Settings (it manages a small, transparent `.cmd` launcher in
+your Windows Startup folder), or place a shortcut manually — see [packaging/](packaging/).
+
+---
+
+## Interface
+
+### Themes
+Three built-in themes, tuned to sit on a purple/pink wallpaper:
+- **Midnight Plum** — default dark, plum/indigo with a pink-purple accent.
+- **Graphite Glass** — neutral dark graphite with a soft violet accent.
+- **Minimal Light** — light theme with a purple accent.
+
+Pick a theme in **Settings** (⚙ in the title bar, or the tray menu); it applies instantly.
+The window is a rounded, frameless, always-on-top card you can drag by its body.
+
+### Collapsed vs expanded
+- **▾ Collapse** shrinks the shelf to a compact **stack** — overlapping thumbnails of your
+  dropped assets with a count badge, like a small pile of files. Click the stack (or ▴) to
+  expand again.
+- **Expanded** shows your items in a **grid or list** (toggle with ▦ / ☰). Each item shows
+  a thumbnail (real preview for images), name, size, and type. Select items to **Open**,
+  **Show in Explorer**, or **Remove** from the shelf. Dropping more files adds to the shelf
+  rather than replacing it. None of these actions import anything — the only path to Eagle
+  remains Create Proposal → review → Validate Dry Run.
+
+### Settings
+Open with the ⚙ button or the tray's **Settings…**:
+- **Theme** and **Default view** (grid/list)
+- **Run at startup**, **Always on top**
+- **Close shelf when empty**, **Save shelf when closed with items**
+- **Show developer paths**
+- **Import mode** is shown read-only as *Dry-run only*; the "Enable live import" control is
+  permanently disabled in v1 and gated behind a separate approval.
+
+### Saved shelves
+Design is documented in [docs/SAVED_SHELVES_DESIGN.md](docs/SAVED_SHELVES_DESIGN.md). The
+*Save shelf when closed with items* setting is present now; the save/restore behavior and
+the tray "Saved shelves" submenu are a planned follow-up (no Eagle writes involved).
 
 ---
 
