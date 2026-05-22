@@ -35,6 +35,9 @@ def test_qss_builds_for_every_theme():
         assert "#AppIcon" in qss
         assert "#InstructionBox" in qss
         assert "#DropText" in qss
+        assert "#DropRing" in qss
+        assert "qradialgradient" in qss
+        assert "QPushButton#Primary:pressed" in qss
         assert "border-radius" in qss
 
 
@@ -55,7 +58,8 @@ def test_main_window_constructs_with_every_skin():
         window = MainWindow(cfg)
         theme.apply_theme(window, name)
         assert window._drop._label.wordWrap() is True
+        assert window._drop._ring.objectName() == "DropRing"
         assert window._instruction.objectName() == "InstructionBox"
-        assert window._pin.width() == 30
+        assert window._pin.width() == 28
         window.hide()
         window.deleteLater()

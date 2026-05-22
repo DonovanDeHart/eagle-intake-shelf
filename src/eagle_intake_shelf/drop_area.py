@@ -20,12 +20,18 @@ class DropArea(QFrame):
         self.setObjectName("DropArea")
         self.setAcceptDrops(True)
         self.setFrameShape(QFrame.StyledPanel)
-        self.setMinimumHeight(220)
+        self.setMinimumHeight(184)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(8)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(4)
         layout.setAlignment(Qt.AlignCenter)
+        self._ring = QLabel("◎", self)
+        self._ring.setObjectName("DropRing")
+        self._ring.setAlignment(Qt.AlignCenter)
+        self._ring.setFixedHeight(46)
+        layout.addWidget(self._ring)
+
         self._icon = QLabel("▽", self)
         self._icon.setObjectName("DropIcon")
         self._icon.setAlignment(Qt.AlignCenter)
@@ -55,6 +61,7 @@ class DropArea(QFrame):
 
     def set_count(self, n: int) -> None:
         self._badge.setText(f"{n} file(s) ready" if n else "")
+        self._ring.setVisible(n == 0)
 
     # -- drag/drop events ----------------------------------------------------
     def dragEnterEvent(self, event):

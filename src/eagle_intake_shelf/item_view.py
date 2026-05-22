@@ -75,8 +75,8 @@ class ItemView(QWidget):
         self._items: list[ShelfItem] = []
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
-        root.setSpacing(8)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(7)
 
         bar = QHBoxLayout()
         self._count = QLabel("0 items")

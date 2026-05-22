@@ -20,6 +20,7 @@ THEMES: dict[str, dict] = {
         "card_border": "#5fe1dd",
         "panel": "rgba(32, 64, 70, 0.42)",
         "panel_strong": "rgba(45, 84, 90, 0.54)",
+        "panel_deep": "rgba(8, 20, 29, 0.74)",
         "button": "rgba(13, 34, 39, 0.66)",
         "text": "#f4fbfb",
         "muted": "#b7d5d4",
@@ -38,6 +39,7 @@ THEMES: dict[str, dict] = {
         "card_border": "#f08a32",
         "panel": "rgba(54, 42, 32, 0.50)",
         "panel_strong": "rgba(76, 50, 28, 0.58)",
+        "panel_deep": "rgba(20, 17, 18, 0.78)",
         "button": "rgba(20, 28, 34, 0.70)",
         "text": "#fff8ef",
         "muted": "#d9c6b1",
@@ -56,6 +58,7 @@ THEMES: dict[str, dict] = {
         "card_border": "#d774ee",
         "panel": "rgba(62, 43, 91, 0.48)",
         "panel_strong": "rgba(82, 50, 116, 0.58)",
+        "panel_deep": "rgba(22, 16, 41, 0.78)",
         "button": "rgba(36, 28, 58, 0.70)",
         "text": "#fff7ff",
         "muted": "#dcc2ec",
@@ -108,7 +111,12 @@ def _build_qss(p: dict) -> str:
         font-size: 14px;
     }}
     #Card {{
-        background: {p['card']};
+        background: qlineargradient(
+            x1:0, y1:0, x2:1, y2:1,
+            stop:0 {p['panel_strong']},
+            stop:0.42 {p['card']},
+            stop:1 {p['panel_deep']}
+        );
         border: 1px solid {p['card_border']};
         border-radius: 24px;
     }}
@@ -122,7 +130,7 @@ def _build_qss(p: dict) -> str:
     }}
     #TitleLabel {{
         font-weight: 500;
-        font-size: 23px;
+        font-size: 21px;
         color: {p['text']};
     }}
     QLabel {{
@@ -150,8 +158,13 @@ def _build_qss(p: dict) -> str:
         color: {p['text']};
     }}
     #GlassPanel, #ReviewPanel, #StatusPanel {{
-        background: {p['panel']};
-        border: 1px solid rgba(255, 255, 255, 0.15);
+        background: qlineargradient(
+            x1:0, y1:0, x2:1, y2:1,
+            stop:0 rgba(255, 255, 255, 0.12),
+            stop:0.48 {p['panel']},
+            stop:1 rgba(0, 0, 0, 0.18)
+        );
+        border: 1px solid rgba(255, 255, 255, 0.17);
         border-radius: 16px;
     }}
     #BottomActions {{
@@ -162,7 +175,7 @@ def _build_qss(p: dict) -> str:
         color: {p['text']};
         border: 1px solid rgba(255, 255, 255, 0.18);
         border-radius: 11px;
-        padding: 9px 14px;
+        padding: 8px 14px;
     }}
     QPushButton:hover {{
         border-color: {p['accent']};
@@ -173,14 +186,29 @@ def _build_qss(p: dict) -> str:
         border-color: rgba(255, 255, 255, 0.10);
     }}
     QPushButton#Primary {{
-        background: {p['accent']};
+        background: qlineargradient(
+            x1:0, y1:0, x2:1, y2:1,
+            stop:0 {p['accent_hover']},
+            stop:1 {p['accent']}
+        );
         color: {p['accent_text']};
         border: 1px solid {p['accent_hover']};
         border-radius: 11px;
         font-weight: 600;
     }}
     QPushButton#Primary:hover {{
-        background: {p['accent_hover']};
+        background: qlineargradient(
+            x1:0, y1:0, x2:1, y2:1,
+            stop:0 #ffffff,
+            stop:0.08 {p['accent_hover']},
+            stop:1 {p['accent']}
+        );
+        border-color: #ffffff;
+    }}
+    QPushButton#Primary:pressed {{
+        background: {p['accent']};
+        padding-top: 9px;
+        padding-bottom: 7px;
     }}
     QPushButton#Primary:disabled {{
         background: {p['button']};
@@ -188,6 +216,13 @@ def _build_qss(p: dict) -> str:
     }}
     QPushButton#SecondaryAction {{
         border-color: {p['secondary']};
+        background: rgba(0, 0, 0, 0.10);
+    }}
+    QPushButton#SecondaryAction:hover {{
+        background: {p['button']};
+    }}
+    QPushButton#SecondaryAction:pressed {{
+        background: rgba(0, 0, 0, 0.22);
     }}
     QPushButton#IconButton {{
         background: transparent;
@@ -202,6 +237,9 @@ def _build_qss(p: dict) -> str:
     QPushButton#IconButton:checked {{
         background: {p['accent']};
         color: {p['accent_text']};
+    }}
+    QPushButton#IconButton:pressed {{
+        background: {p['panel_strong']};
     }}
     QPlainTextEdit, QLineEdit {{
         background: {p['button']};
@@ -226,7 +264,13 @@ def _build_qss(p: dict) -> str:
     #DropArea {{
         border: 1px solid {p['drop_border']};
         border-radius: 16px;
-        background: {p['panel']};
+        background: qradialgradient(
+            cx:0.50, cy:0.44, radius:0.82,
+            fx:0.50, fy:0.44,
+            stop:0 rgba(255, 255, 255, 0.13),
+            stop:0.34 {p['panel']},
+            stop:1 {p['panel_deep']}
+        );
     }}
     #DropArea[active="true"] {{
         border-color: {p['drop_active']};
@@ -234,7 +278,11 @@ def _build_qss(p: dict) -> str:
     }}
     #DropIcon {{
         color: {p['accent']};
-        font-size: 38px;
+        font-size: 32px;
+    }}
+    #DropRing {{
+        color: {p['accent']};
+        font-size: 58px;
     }}
     #DropText {{
         color: {p['text']};
