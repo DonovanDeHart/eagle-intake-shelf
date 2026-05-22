@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt, QPoint, Signal
-from PySide6.QtGui import QDesktopServices, QUrl
+from PySide6.QtCore import Qt, QPoint, Signal, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
