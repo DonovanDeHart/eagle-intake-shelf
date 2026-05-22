@@ -49,7 +49,8 @@ pip install -r requirements.txt
 copy config\shelf_config.example.json config\shelf_config.json
 
 # launch
-.\scripts\run_shelf.ps1
+$env:PYTHONPATH = "$PWD\src"
+python -m eagle_intake_shelf
 ```
 
 The shelf starts in the system tray. Left-click the tray icon (or press the hotkey) to
