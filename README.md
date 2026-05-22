@@ -67,13 +67,14 @@ your Windows Startup folder), or place a shortcut manually — see [packaging/](
 ## Interface
 
 ### Themes
-Three built-in themes, tuned to sit on a purple/pink wallpaper:
-- **Midnight Plum** — default dark, plum/indigo with a pink-purple accent.
-- **Graphite Glass** — neutral dark graphite with a soft violet accent.
-- **Minimal Light** — light theme with a purple accent.
+Three built-in visual skins are available:
+- **Solid Modern** — default; translucent teal glass with a restrained premium shell.
+- **Dark Fire Ice** — optional high-contrast orange/blue accent skin inspired by the
+  fire/ice mockup.
+- **Swirls Fantasy** — optional purple fantasy accent skin inspired by the swirl mockup.
 
 Pick a theme in **Settings** (⚙ in the title bar, or the tray menu); it applies instantly.
-The window is a rounded, frameless, always-on-top card you can drag by its body.
+The window is a rounded, frameless, always-on-top glass card you can drag by its body.
 
 ### Collapsed vs expanded
 - **▾ Collapse** shrinks the shelf to a compact **stack** — overlapping thumbnails of your
