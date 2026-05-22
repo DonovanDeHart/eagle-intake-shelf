@@ -3,11 +3,10 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 
@@ -38,14 +37,23 @@ class ReviewView(QWidget):
     approveClicked = Signal()
     backClicked = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, live_writes_enabled: bool = False):
         super().__init__(parent)
         self._md_path: str | None = None
+        self._live_writes_enabled = live_writes_enabled
 
         root = QVBoxLayout(self)
         self._heading = QLabel("Review proposal")
         self._heading.setStyleSheet("font-weight: bold; font-size: 14px;")
         root.addWidget(self._heading)
+
+        # Safety line shown before validation.
+        self._safety = QLabel("Dry-run mode: no Eagle writes will occur.")
+        self._safety.setStyleSheet(
+            "color: #2e7d32; font-weight: bold; padding: 2px 0;"
+        )
+        self._safety.setVisible(not live_writes_enabled)
+        root.addWidget(self._safety)
 
         self._counts = QLabel("")
         root.addWidget(self._counts)
@@ -59,14 +67,22 @@ class ReviewView(QWidget):
         scroll.setWidget(self._detail)
         root.addWidget(scroll, 1)
 
+        md_row = QHBoxLayout()
         self._open_md = QPushButton("Open full proposal (.md)")
         self._open_md.clicked.connect(self._open_proposal_md)
-        root.addWidget(self._open_md)
+        self._copy_md = QPushButton("Copy proposal path")
+        self._copy_md.clicked.connect(self._copy_proposal_path)
+        md_row.addWidget(self._open_md)
+        md_row.addWidget(self._copy_md)
+        root.addLayout(md_row)
 
         buttons = QHBoxLayout()
         self._back = QPushButton("Back")
         self._back.clicked.connect(self.backClicked.emit)
-        self._approve = QPushButton("Approve && Import (dry-run)")
+        # Label is safety-forward when live writes are disabled.
+        self._approve = QPushButton(
+            "Validate Dry Run" if not live_writes_enabled else "Approve && Import"
+        )
         self._approve.setStyleSheet("font-weight: bold;")
         self._approve.clicked.connect(self.approveClicked.emit)
         buttons.addWidget(self._back)
@@ -94,8 +110,14 @@ class ReviewView(QWidget):
             lines.append("<b>Unsupported:</b><br>" + "<br>".join(s["unsupported_files"]))
         self._detail.setText("<br><br>".join(lines) or "No candidates.")
         self._open_md.setEnabled(bool(md_path and os.path.exists(md_path)))
+        self._copy_md.setEnabled(bool(md_path))
         self._approve.setEnabled(s["approved"] > 0)
 
     def _open_proposal_md(self) -> None:
         if self._md_path and os.path.exists(self._md_path):
             QDesktopServices.openUrl(QUrl.fromLocalFile(self._md_path))
+
+    def _copy_proposal_path(self) -> None:
+        if self._md_path:
+            QApplication.clipboard().setText(os.path.abspath(self._md_path))
+            self._copy_md.setText("Copied ✓")

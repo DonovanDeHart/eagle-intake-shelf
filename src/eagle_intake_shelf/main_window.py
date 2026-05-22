@@ -9,7 +9,7 @@ import os
 from PySide6.QtCore import Qt, QPoint, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from .config import ShelfConfig
@@ -94,7 +94,7 @@ class MainWindow(QWidget):
         self._stack.addWidget(intake)
 
         # --- Page 1: review ---
-        self._review = ReviewView()
+        self._review = ReviewView(live_writes_enabled=self.config.live_writes_enabled)
         self._review.backClicked.connect(self._reset)
         self._review.approveClicked.connect(self._on_approve)
         self._stack.addWidget(self._review)
@@ -107,10 +107,16 @@ class MainWindow(QWidget):
         self._status_label.setAlignment(Qt.AlignTop)
         self._status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         sl.addWidget(self._status_label, 1)
+        audit_row = QHBoxLayout()
         self._open_audit_btn = QPushButton("Open audit log")
         self._open_audit_btn.setVisible(False)
         self._open_audit_btn.clicked.connect(self.open_last_audit)
-        sl.addWidget(self._open_audit_btn)
+        self._copy_audit_btn = QPushButton("Copy audit log path")
+        self._copy_audit_btn.setVisible(False)
+        self._copy_audit_btn.clicked.connect(self._copy_audit_path)
+        audit_row.addWidget(self._open_audit_btn)
+        audit_row.addWidget(self._copy_audit_btn)
+        sl.addLayout(audit_row)
         self._status_back = QPushButton("Done")
         self._status_back.clicked.connect(self._reset)
         sl.addWidget(self._status_back)
@@ -186,7 +192,10 @@ class MainWindow(QWidget):
         self._run_worker(job, self._on_apply_done)
 
     def _on_apply_done(self, view: "runner_bridge.ApplyResultView") -> None:
-        self._find_last_audit()
+        # Prefer the exact audit log the runner just wrote (not the proposal file).
+        self._last_audit_path = view.audit_log_path
+        if not self._last_audit_path:
+            self._find_last_audit()
         if view.aborted:
             self._status_label.setText(
                 f"<b>Dry-run aborted.</b><br>{view.abort_reason or ''}"
@@ -200,7 +209,10 @@ class MainWindow(QWidget):
                 "<i>Live importing is disabled in v1. Enable it via the separately "
                 "approved go-live change.</i>"
             )
-        self._open_audit_btn.setVisible(bool(self._last_audit_path))
+        has_audit = bool(self._last_audit_path)
+        self._open_audit_btn.setVisible(has_audit)
+        self._copy_audit_btn.setVisible(has_audit)
+        self._copy_audit_btn.setText("Copy audit log path")
         self._status_back.setText("Done")
         self._set_state("DONE")
 
@@ -214,12 +226,21 @@ class MainWindow(QWidget):
     def _on_worker_error(self, message: str) -> None:
         self._status_label.setText(f"<b>Error</b><br>{message}")
         self._open_audit_btn.setVisible(False)
+        self._copy_audit_btn.setVisible(False)
         self._status_back.setText("Back")
         self._set_state("ERROR")
+
+    def _copy_audit_path(self) -> None:
+        if not self._last_audit_path:
+            self._find_last_audit()
+        if self._last_audit_path:
+            QApplication.clipboard().setText(os.path.abspath(self._last_audit_path))
+            self._copy_audit_btn.setText("Copied ✓")
 
     def _show_busy(self, message: str) -> None:
         self._status_label.setText(message)
         self._open_audit_btn.setVisible(False)
+        self._copy_audit_btn.setVisible(False)
         self._status_back.setText("Back")
         self._set_state("PROPOSING")
 

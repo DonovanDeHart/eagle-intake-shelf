@@ -22,6 +22,21 @@ def test_apply_default_is_dry_run_signature():
     assert sig.parameters["live"].default is False
 
 
+def test_augment_proposal_md_adds_batch_count(tmp_path):
+    md = tmp_path / "p.md"
+    md.write_text("# Proposal\n\nbody\n", encoding="utf-8")
+    proposal = {"scan_summary": {"approved": 10, "deferred": 0, "unsupported": 0,
+                                 "total_files": 10}}
+    runner_bridge._augment_proposal_md(str(md), proposal)
+    text = md.read_text(encoding="utf-8")
+    assert "## Batch Item Count" in text
+    assert "**Approved to import**: 10" in text
+    assert "incomplete" not in text.lower()
+    # Idempotent: running again does not duplicate the section.
+    runner_bridge._augment_proposal_md(str(md), proposal)
+    assert text.count("## Batch Item Count") == md.read_text(encoding="utf-8").count("## Batch Item Count")
+
+
 def test_summarize_reduces_proposal():
     # review_view imports PySide6; skip cleanly if the GUI lib is unavailable.
     pytest.importorskip("PySide6")

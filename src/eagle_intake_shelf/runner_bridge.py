@@ -129,8 +129,37 @@ def create_proposal(
     workbench = r["workbench_dir"]
     json_path = os.path.join(workbench, f"{output_prefix}.json")
     md_path = os.path.join(workbench, f"{output_prefix}.md")
+    _augment_proposal_md(md_path, proposal)
     return ProposalResult(proposal=proposal, proposal_json_path=json_path,
                           proposal_md_path=md_path)
+
+
+def _augment_proposal_md(md_path: str, proposal: dict) -> None:
+    """
+    Append a clear 'Batch Item Count' section to the generated proposal Markdown.
+
+    The runner's MD has a scan-summary table but no single explicit batch count, which
+    can read as incomplete. This is additive (Shelf-side) and does not modify the runner.
+    """
+    scan = proposal.get("scan_summary", {})
+    approved = scan.get("approved", len(proposal.get("approved_candidates", [])))
+    deferred = scan.get("deferred", len(proposal.get("deferred_candidates", [])))
+    unsupported = scan.get("unsupported", len(proposal.get("unsupported_files", [])))
+    total = scan.get("total_files", approved + deferred + unsupported)
+    block = (
+        "\n---\n\n## Batch Item Count\n\n"
+        f"- **Approved to import**: {approved}\n"
+        f"- **Skipped (duplicates)**: {deferred}\n"
+        f"- **Unsupported**: {unsupported}\n"
+        f"- **Total candidates scanned**: {total}\n"
+    )
+    try:
+        if "## Batch Item Count" in open(md_path, encoding="utf-8").read():
+            return  # idempotent
+        with open(md_path, "a", encoding="utf-8") as f:
+            f.write(block)
+    except OSError as e:
+        log.warning("Could not augment proposal MD %s: %s", md_path, e)
 
 
 @dataclass
@@ -142,6 +171,7 @@ class ApplyResultView:
     deferred_count: int
     errors: list
     raw: dict
+    audit_log_path: Optional[str] = None
 
 
 def apply(
@@ -174,13 +204,18 @@ def apply(
     )
     raw = result_obj.to_dict() if hasattr(result_obj, "to_dict") else dict(result_obj)
 
-    # Pull deferred count from the proposal for the audit summary.
+    # Pull deferred count + proposal_id from the proposal for the audit summary.
     deferred_count = 0
+    proposal_id = None
     try:
         with open(proposal_json_path, "r", encoding="utf-8") as f:
-            deferred_count = len(json.load(f).get("deferred_candidates", []))
+            proposal = json.load(f)
+        deferred_count = len(proposal.get("deferred_candidates", []))
+        proposal_id = proposal.get("proposal_id")
     except OSError:
         pass
+
+    audit_log_path = _resolve_audit_log_path(r, proposal_id)
 
     imported = [i for i in raw.get("imported", []) if i.get("status") in ("success", "dry-run")]
     return ApplyResultView(
@@ -191,4 +226,30 @@ def apply(
         deferred_count=deferred_count,
         errors=raw.get("errors", []),
         raw=raw,
+        audit_log_path=audit_log_path,
     )
+
+
+def _resolve_audit_log_path(runner: dict, proposal_id: Optional[str]) -> Optional[str]:
+    """
+    Locate the audit log the runner just wrote for this dry-run.
+
+    The runner names it `<proposal_id>_audit_<YYYYMMDD>.json` under LOGS_DIR. We compute
+    that exact path; if it isn't there, fall back to the newest matching log.
+    """
+    import datetime as _dt
+    logs_dir = getattr(runner["config"], "LOGS_DIR", None)
+    if not logs_dir or not proposal_id:
+        return None
+    today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%d")
+    expected = os.path.join(logs_dir, f"{proposal_id}_audit_{today}.json")
+    if os.path.exists(expected):
+        return expected
+    try:
+        candidates = [os.path.join(logs_dir, f) for f in os.listdir(logs_dir)
+                      if f.startswith(f"{proposal_id}_audit_") and f.endswith(".json")]
+        if candidates:
+            return max(candidates, key=os.path.getmtime)
+    except OSError:
+        pass
+    return None
