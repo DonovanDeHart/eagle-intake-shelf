@@ -23,9 +23,11 @@ import json
 import os
 import sys
 import threading
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Optional
 
+from .live_gate import GateProof
 from .log import get_logger
 
 log = get_logger("runner_bridge")
@@ -53,6 +55,7 @@ def _load_runner(runner_dir: str) -> dict:
             import apply_runner                        # noqa: E402
             import baseline_checker                    # noqa: E402
             import eagle_client                        # noqa: E402
+            import taxonomy_validator                  # noqa: E402
         except Exception as e:  # pragma: no cover - environment dependent
             raise RunnerUnavailableError(
                 f"Failed to import Eagle Import Runner from {runner_dir}: {e}"
@@ -63,6 +66,7 @@ def _load_runner(runner_dir: str) -> dict:
             "apply_runner": apply_runner,
             "baseline_checker": baseline_checker,
             "eagle_client": eagle_client,
+            "taxonomy_validator": taxonomy_validator,
             "workbench_dir": runner_config.WORKBENCH_DIR,
         })
         log.info("Loaded Eagle Import Runner from %s", runner_dir)
@@ -82,6 +86,29 @@ class BaselineResult:
     summary: str
 
 
+@dataclass
+class LivePreflightResult:
+    passed: bool
+    checks: list
+    proposal_id: Optional[str] = None
+    approved_count: int = 0
+    expected_count_after: Optional[int] = None
+
+    def add(self, name: str, status: str, detail: str = "") -> None:
+        self.checks.append({"name": name, "status": status, "detail": detail})
+        if status == "FAIL":
+            self.passed = False
+
+    def to_dict(self) -> dict:
+        return {
+            "passed": self.passed,
+            "checks": self.checks,
+            "proposal_id": self.proposal_id,
+            "approved_count": self.approved_count,
+            "expected_count_after": self.expected_count_after,
+        }
+
+
 def check_baseline(expected_count: int, runner_dir: str) -> BaselineResult:
     """Read-only: verify the live Eagle item count matches expectation."""
     r = _load_runner(runner_dir)
@@ -89,6 +116,123 @@ def check_baseline(expected_count: int, runner_dir: str) -> BaselineResult:
     result = r["baseline_checker"].verify_item_count(client, expected_count)
     return BaselineResult(passed=bool(getattr(result, "passed", False)),
                           summary=result.summary())
+
+
+def run_live_preflight(
+    proposal_json_path: str,
+    expected_count: int,
+    runner_dir: str,
+) -> LivePreflightResult:
+    """Read-only live gate preflight for the first single-item smoke test."""
+    result = LivePreflightResult(passed=True, checks=[])
+    r = _load_runner(runner_dir)
+    cfg = r["config"]
+
+    for name in ("AI_ROOT", "EAGLE_INBOX", "WORKBENCH_DIR", "LOGS_DIR", "TOOLS_DIR", "TEST_BATCHES_DIR"):
+        path = getattr(cfg, name, None)
+        if path and os.path.isdir(path):
+            result.add(f"path:{name}", "PASS", path)
+        else:
+            result.add(f"path:{name}", "FAIL", f"Missing path: {path}")
+
+    try:
+        if hasattr(cfg, "assert_safe_path"):
+            cfg.assert_safe_path(proposal_json_path)
+    except ValueError as e:
+        result.add("proposal_safe_path", "FAIL", str(e))
+
+    try:
+        with open(proposal_json_path, "r", encoding="utf-8") as f:
+            proposal = json.load(f)
+        result.add("proposal_json", "PASS", proposal_json_path)
+    except (OSError, json.JSONDecodeError) as e:
+        result.add("proposal_json", "FAIL", str(e))
+        return result
+
+    proposal_id = proposal.get("proposal_id")
+    result.proposal_id = proposal_id
+    status = proposal.get("status")
+    result.add("proposal_status", "PASS" if status == "PROPOSED" else "FAIL", str(status))
+
+    candidates = proposal.get("approved_candidates", [])
+    result.approved_count = len(candidates)
+    result.expected_count_after = expected_count + len(candidates)
+    result.add(
+        "smoke_candidate_count",
+        "PASS" if len(candidates) == 1 else "FAIL",
+        f"approved={len(candidates)}",
+    )
+
+    client = r["eagle_client"].EagleClient()
+    try:
+        client.get_library_info()
+        result.add("web api backend", "PASS", "Web API reachable before typed approval.")
+    except Exception as e:
+        result.add("web api backend", "FAIL", str(e))
+
+    actual_count = None
+    try:
+        actual_count = client.get_item_count()
+        result.add(
+            "item_count",
+            "PASS" if actual_count == expected_count else "FAIL",
+            f"expected={expected_count}, actual={actual_count}",
+        )
+    except Exception as e:
+        result.add("item_count", "FAIL", str(e))
+
+    mcp_required = any(c.get("proposed_tags") or c.get("folder_ids") for c in candidates)
+    if mcp_required:
+        try:
+            client._mcp_post("item_count", {})
+            result.add("mcp_backend", "PASS", "MCP reachable before typed approval.")
+        except Exception as e:
+            result.add("mcp_backend", "FAIL", str(e))
+
+    test_batches_dir = os.path.normcase(os.path.abspath(getattr(cfg, "TEST_BATCHES_DIR", "")))
+    validator = r.get("taxonomy_validator")
+    for idx, candidate in enumerate(candidates, 1):
+        path = candidate.get("path", "")
+        try:
+            if hasattr(cfg, "assert_safe_path"):
+                cfg.assert_safe_path(path)
+            result.add(f"candidate_safe_path:{idx}", "PASS", path)
+        except ValueError as e:
+            result.add(f"candidate_safe_path:{idx}", "FAIL", str(e))
+
+        if os.path.isfile(path):
+            result.add(f"candidate_file_exists:{idx}", "PASS", path)
+        else:
+            result.add(f"candidate_file_exists:{idx}", "FAIL", path)
+
+        abs_candidate = os.path.normcase(os.path.abspath(path))
+        in_test_batches = bool(test_batches_dir and abs_candidate.startswith(test_batches_dir + os.sep))
+        result.add(
+            f"smoke_test_path:{idx}",
+            "PASS" if in_test_batches else "FAIL",
+            path,
+        )
+
+        sha = candidate.get("sha256")
+        result.add(f"candidate_sha256:{idx}", "PASS" if bool(sha) else "FAIL", str(sha or "missing"))
+
+        tags = list(candidate.get("proposed_tags") or [])
+        if validator:
+            tax = validator.validate_item_tags(tags)
+            result.add(
+                f"candidate_taxonomy:{idx}",
+                "PASS" if getattr(tax, "valid", False) else "FAIL",
+                json.dumps(getattr(tax, "issues", [])),
+            )
+
+        status_tags = [tag for tag in tags if tag.startswith("status:")]
+        result.add(
+            f"candidate_status_tag_count:{idx}",
+            "PASS" if len(status_tags) == 1 else "FAIL",
+            f"count={len(status_tags)}",
+        )
+
+    return result
 
 
 def create_proposal(
@@ -179,6 +323,7 @@ def apply(
     expected_count: int,
     runner_dir: str,
     live: bool = False,
+    gate_proof: Optional[GateProof] = None,
 ) -> ApplyResultView:
     """
     Execute the runner's apply phase.
@@ -188,20 +333,32 @@ def apply(
     it requires a separate, explicitly approved change where the exact item_add /
     item_add_tags / item_add_to_folders calls are shown first.
     """
-    if live:
-        # Hard stop in v1, checked BEFORE loading/touching the runner. This branch is
-        # intentionally unreachable from the UI.
+    if live and gate_proof is None:
         raise RunnerUnavailableError(
-            "Live Eagle writes are disabled in v1. Enable only via the separately "
-            "approved go-live change."
+            "Live Eagle writes require a proposal-bound gate proof."
         )
+    if live and gate_proof is not None:
+        if gate_proof.proposal_json_path != proposal_json_path:
+            raise RunnerUnavailableError("Live gate proof does not match proposal path.")
+        if not gate_proof.valid:
+            raise RunnerUnavailableError(
+                "Live gate proof failed: " + "; ".join(gate_proof.failure_reasons)
+            )
 
     r = _load_runner(runner_dir)
-    result_obj = r["apply_runner"].apply_proposal(
-        proposal_path=proposal_json_path,
-        expected_count=expected_count,
-        apply=False,  # dry-run; the only value v1 ever passes
-    )
+    kwargs = {
+        "proposal_path": proposal_json_path,
+        "expected_count": expected_count,
+        "apply": bool(live),
+    }
+    if live and gate_proof is not None:
+        kwargs["audit_metadata"] = {
+            "gate_results": gate_proof.to_audit_dict(),
+            "proposal_json_path": proposal_json_path,
+            "expected_item_count_after": expected_count + 1,
+            "rollback_limitation": "No transactional rollback; no cleanup attempted.",
+        }
+    result_obj = r["apply_runner"].apply_proposal(**kwargs)
     raw = result_obj.to_dict() if hasattr(result_obj, "to_dict") else dict(result_obj)
 
     # Pull deferred count + proposal_id from the proposal for the audit summary.
@@ -221,7 +378,7 @@ def apply(
     return ApplyResultView(
         aborted=bool(raw.get("aborted")),
         abort_reason=raw.get("abort_reason"),
-        mode="DRY-RUN",
+        mode="APPLY" if live else "DRY-RUN",
         imported_count=len(imported),
         deferred_count=deferred_count,
         errors=raw.get("errors", []),
@@ -253,3 +410,48 @@ def _resolve_audit_log_path(runner: dict, proposal_id: Optional[str]) -> Optiona
     except OSError:
         pass
     return None
+
+
+def write_live_gate_audit(
+    *,
+    logs_dir: str,
+    gate_proof: GateProof,
+    preflight: dict,
+    aborted: bool,
+    abort_reason: str,
+) -> Path:
+    """Write an audit record for a live attempt blocked before runner apply."""
+    import datetime as _dt
+    now = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = now[:10].replace("-", "")
+    path = Path(logs_dir) / f"{gate_proof.proposal_id}_live_gate_{stamp}.json"
+    audit = {
+        "timestamp_start": now,
+        "timestamp_end": now,
+        "mode": "LIVE-GATE",
+        "proposal_id": gate_proof.proposal_id,
+        "proposal_json_path": gate_proof.proposal_json_path,
+        "mcp_surface": "pre-apply live gate",
+        "gate_results": gate_proof.to_audit_dict(),
+        "preflight": preflight,
+        "item_count_before": None,
+        "expected_item_count_after": None,
+        "item_count_after": None,
+        "approved_count": 0,
+        "item_ids_targeted": [],
+        "write_payloads": [],
+        "write_success_count": 0,
+        "write_failure_count": 0,
+        "imported_items": [],
+        "tag_operations": [],
+        "folder_operations": [],
+        "item_get_verification_results": [],
+        "ai_search_status": None,
+        "aborted": aborted,
+        "abort_reason": abort_reason,
+        "rollback_limitation": "No transactional rollback; no cleanup attempted.",
+    }
+    os.makedirs(path.parent, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(audit, f, indent=2, ensure_ascii=False)
+    return path
