@@ -340,6 +340,11 @@ Persistent config:
 - Default and example values remain dry-run only.
 - `live_writes_enabled` must be false unless an operator intentionally edits or enables
   the future persistent gate.
+- Manual config editing may be acceptable for the first implementation, but it is not the
+  intended long-term operator path.
+- The long-term path should be a dedicated audited enablement script such as
+  `enable_live_import.ps1` or `go_live.ps1`, which makes the persistent opt-in explicit
+  and reviewable without changing normal launchers or Settings.
 - Config fallback must never enable live import.
 
 Runtime/session control:
