@@ -14,7 +14,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]  # .../EagleIntakeShelf
 _CONFIG_DIR = _REPO_ROOT / "config"
 
 DEFAULTS = {
-    "window": {"width": 340, "height": 460, "last_x": None, "last_y": None,
+    "window": {"width": 390, "height": 610, "last_x": None, "last_y": None,
                "always_on_top": True},
     "hotkey": "ctrl+alt+e",
     "inbox_root": "B:/AI/Staging/Eagle_Inbox",
@@ -23,7 +23,7 @@ DEFAULTS = {
     "folder_recurse_depth": 1,
     "live_writes_enabled": False,
     # UX / settings
-    "theme": "Midnight Plum",
+    "theme": "Solid Modern",
     "run_at_startup": False,
     "close_when_empty": False,
     "save_when_closed": True,

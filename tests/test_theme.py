@@ -4,17 +4,19 @@ from eagle_intake_shelf import theme
 
 def test_required_themes_present():
     names = theme.theme_names()
-    for required in ("Midnight Plum", "Graphite Glass", "Minimal Light"):
+    for required in ("Solid Modern", "Dark Fire Ice", "Swirls Fantasy"):
         assert required in names
 
 
 def test_default_theme_is_dark():
     assert theme.is_dark(theme.DEFAULT_THEME) is True
-    assert theme.DEFAULT_THEME == "Midnight Plum"
+    assert theme.DEFAULT_THEME == "Solid Modern"
 
 
-def test_minimal_light_is_light():
-    assert theme.is_dark("Minimal Light") is False
+def test_legacy_theme_names_resolve_to_supported_presets():
+    assert theme.palette("Midnight Plum") == theme.palette("Swirls Fantasy")
+    assert theme.palette("Graphite Glass") == theme.palette("Solid Modern")
+    assert theme.palette("Minimal Light") == theme.palette("Solid Modern")
 
 
 def test_qss_builds_for_every_theme():
@@ -22,6 +24,7 @@ def test_qss_builds_for_every_theme():
         qss = theme.qss_for(name)
         assert isinstance(qss, str) and len(qss) > 200
         assert "#Card" in qss
+        assert "#DropArea" in qss
         assert "border-radius" in qss
 
 

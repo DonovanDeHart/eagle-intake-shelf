@@ -1,9 +1,10 @@
 """
 Theme system for Eagle Intake Shelf.
 
-Each theme is a palette dict turned into a single Qt stylesheet (QSS). Themes are tuned
-to sit harmoniously on a purple/pink desktop wallpaper. "Midnight Plum" is the default
-dark theme; "Graphite Glass" is a neutral dark; "Minimal Light" is the light option.
+Each theme is a palette dict turned into a single Qt stylesheet (QSS). Themes are based
+on the v1 visual-redesign mockups: a premium translucent shelf with soft rounded panels.
+"Solid Modern" is the default direction; the other presets keep the same structure with
+more expressive accent palettes.
 
 Apply a theme with `apply_theme(app_or_widget, name)`. The QSS targets stable object
 names used across the UI: #Card, #TitleBar, #DropArea, plus the standard widgets.
@@ -12,54 +13,69 @@ from __future__ import annotations
 
 # Each theme defines a small token palette; _build_qss() expands it into QSS.
 THEMES: dict[str, dict] = {
-    "Midnight Plum": {
+    "Solid Modern": {
         "dark": True,
         "window": "transparent",
-        "card": "#241a2e",
-        "card_border": "#3b2c49",
-        "panel": "#2e2239",
-        "text": "#f1e9f5",
-        "muted": "#b9a8c7",
-        "accent": "#c879d6",
-        "accent_hover": "#d98fe2",
-        "accent_text": "#1b1322",
-        "drop_border": "#5a4470",
-        "drop_active": "#c879d6",
-        "safe": "#7ed39a",
+        "card": "rgba(16, 28, 38, 0.92)",
+        "card_border": "#5fe1dd",
+        "panel": "rgba(32, 64, 70, 0.42)",
+        "panel_strong": "rgba(45, 84, 90, 0.54)",
+        "button": "rgba(13, 34, 39, 0.66)",
+        "text": "#f4fbfb",
+        "muted": "#b7d5d4",
+        "accent": "#5ff0e6",
+        "accent_hover": "#7ffbf4",
+        "accent_text": "#062225",
+        "secondary": "#ef9b45",
+        "drop_border": "#65deda",
+        "drop_active": "#7ffbf4",
+        "safe": "#87e8b1",
     },
-    "Graphite Glass": {
+    "Dark Fire Ice": {
         "dark": True,
         "window": "transparent",
-        "card": "#22252b",
-        "card_border": "#343943",
-        "panel": "#2b2f37",
-        "text": "#eef1f5",
-        "muted": "#a7b0bd",
-        "accent": "#9b8cff",
-        "accent_hover": "#b1a4ff",
-        "accent_text": "#16181d",
-        "drop_border": "#48505d",
-        "drop_active": "#9b8cff",
+        "card": "rgba(17, 23, 31, 0.94)",
+        "card_border": "#f08a32",
+        "panel": "rgba(54, 42, 32, 0.50)",
+        "panel_strong": "rgba(76, 50, 28, 0.58)",
+        "button": "rgba(20, 28, 34, 0.70)",
+        "text": "#fff8ef",
+        "muted": "#d9c6b1",
+        "accent": "#ff9b35",
+        "accent_hover": "#ffb65e",
+        "accent_text": "#241003",
+        "secondary": "#48c9ff",
+        "drop_border": "#db7a2d",
+        "drop_active": "#4fd5ff",
         "safe": "#7ed39a",
     },
-    "Minimal Light": {
-        "dark": False,
+    "Swirls Fantasy": {
+        "dark": True,
         "window": "transparent",
-        "card": "#f7f5fb",
-        "card_border": "#e2dcee",
-        "panel": "#ffffff",
-        "text": "#2a2433",
-        "muted": "#6f6580",
-        "accent": "#7c4dff",
-        "accent_hover": "#9168ff",
-        "accent_text": "#ffffff",
-        "drop_border": "#c9bce6",
-        "drop_active": "#7c4dff",
-        "safe": "#2e7d32",
+        "card": "rgba(28, 22, 48, 0.93)",
+        "card_border": "#d774ee",
+        "panel": "rgba(62, 43, 91, 0.48)",
+        "panel_strong": "rgba(82, 50, 116, 0.58)",
+        "button": "rgba(36, 28, 58, 0.70)",
+        "text": "#fff7ff",
+        "muted": "#dcc2ec",
+        "accent": "#f07bf4",
+        "accent_hover": "#ff9dff",
+        "accent_text": "#27112f",
+        "secondary": "#5cc8ff",
+        "drop_border": "#d06be8",
+        "drop_active": "#ff9dff",
+        "safe": "#88e7b1",
     },
 }
 
-DEFAULT_THEME = "Midnight Plum"
+THEME_ALIASES = {
+    "Midnight Plum": "Swirls Fantasy",
+    "Graphite Glass": "Solid Modern",
+    "Minimal Light": "Solid Modern",
+}
+
+DEFAULT_THEME = "Solid Modern"
 
 
 def theme_names() -> list[str]:
@@ -67,11 +83,12 @@ def theme_names() -> list[str]:
 
 
 def is_dark(name: str) -> bool:
-    return THEMES.get(name, THEMES[DEFAULT_THEME])["dark"]
+    return palette(name)["dark"]
 
 
 def palette(name: str) -> dict:
-    return THEMES.get(name, THEMES[DEFAULT_THEME])
+    resolved = THEME_ALIASES.get(name, name)
+    return THEMES.get(resolved, THEMES[DEFAULT_THEME])
 
 
 def qss_for(name: str) -> str:
@@ -88,19 +105,23 @@ def _build_qss(p: dict) -> str:
     QWidget {{
         color: {p['text']};
         font-family: "Segoe UI", "Inter", sans-serif;
-        font-size: 13px;
+        font-size: 14px;
     }}
     #Card {{
         background: {p['card']};
         border: 1px solid {p['card_border']};
-        border-radius: 16px;
+        border-radius: 24px;
     }}
     #TitleBar {{
         background: transparent;
     }}
+    #AppIcon {{
+        color: {p['accent']};
+        font-size: 34px;
+    }}
     #TitleLabel {{
-        font-weight: 600;
-        font-size: 14px;
+        font-weight: 500;
+        font-size: 23px;
         color: {p['text']};
     }}
     QLabel {{
@@ -114,94 +135,116 @@ def _build_qss(p: dict) -> str:
         font-weight: 600;
     }}
     #StatusBadge {{
-        background: {p['panel']};
+        background: {p['button']};
         color: {p['muted']};
-        border: 1px solid {p['card_border']};
-        border-radius: 8px;
-        padding: 2px 8px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 10px;
+        padding: 3px 9px;
         font-size: 11px;
         font-weight: 600;
     }}
     #ShelfName {{
-        font-weight: 600;
+        font-weight: 400;
+        font-size: 18px;
         color: {p['text']};
     }}
-    QPushButton {{
+    #GlassPanel, #ReviewPanel, #StatusPanel {{
         background: {p['panel']};
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 16px;
+    }}
+    #BottomActions {{
+        background: transparent;
+    }}
+    QPushButton {{
+        background: {p['button']};
         color: {p['text']};
-        border: 1px solid {p['card_border']};
-        border-radius: 9px;
-        padding: 7px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 11px;
+        padding: 9px 14px;
     }}
     QPushButton:hover {{
         border-color: {p['accent']};
+        background: {p['panel_strong']};
     }}
     QPushButton:disabled {{
         color: {p['muted']};
-        border-color: {p['card_border']};
+        border-color: rgba(255, 255, 255, 0.10);
     }}
     QPushButton#Primary {{
         background: {p['accent']};
         color: {p['accent_text']};
-        border: none;
+        border: 1px solid {p['accent_hover']};
+        border-radius: 11px;
         font-weight: 600;
     }}
     QPushButton#Primary:hover {{
         background: {p['accent_hover']};
     }}
     QPushButton#Primary:disabled {{
-        background: {p['panel']};
+        background: {p['button']};
         color: {p['muted']};
+    }}
+    QPushButton#SecondaryAction {{
+        border-color: {p['secondary']};
     }}
     QPushButton#IconButton {{
         background: transparent;
         border: none;
-        border-radius: 8px;
-        padding: 4px 8px;
-        font-size: 14px;
+        border-radius: 10px;
+        padding: 5px 8px;
+        font-size: 17px;
     }}
     QPushButton#IconButton:hover {{
-        background: {p['panel']};
+        background: {p['button']};
     }}
     QPushButton#IconButton:checked {{
         background: {p['accent']};
         color: {p['accent_text']};
     }}
     QPlainTextEdit, QLineEdit {{
-        background: {p['panel']};
-        border: 1px solid {p['card_border']};
-        border-radius: 9px;
-        padding: 6px;
+        background: {p['button']};
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 12px;
+        padding: 8px;
         selection-background-color: {p['accent']};
     }}
     QPlainTextEdit:focus, QLineEdit:focus {{
         border-color: {p['accent']};
     }}
     #DropArea {{
-        border: 2px dashed {p['drop_border']};
-        border-radius: 14px;
-        background: transparent;
+        border: 1px solid {p['drop_border']};
+        border-radius: 16px;
+        background: {p['panel']};
     }}
     #DropArea[active="true"] {{
         border-color: {p['drop_active']};
-        background: rgba(200, 121, 214, 0.08);
+        background: {p['panel_strong']};
+    }}
+    #DropIcon {{
+        color: {p['accent']};
+        font-size: 38px;
+    }}
+    #DropText {{
+        color: {p['text']};
+        font-size: 15px;
     }}
     QScrollArea {{ border: none; background: transparent; }}
     QListWidget {{
         background: {p['panel']};
-        border: 1px solid {p['card_border']};
-        border-radius: 10px;
-        padding: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 14px;
+        padding: 8px;
     }}
-    QListWidget::item {{ border-radius: 8px; padding: 4px; }}
+    QListWidget::item {{ border-radius: 10px; padding: 6px; }}
     QListWidget::item:selected {{
         background: {p['accent']};
         color: {p['accent_text']};
     }}
     QComboBox, QCheckBox {{ padding: 4px; }}
     QComboBox {{
-        background: {p['panel']};
-        border: 1px solid {p['card_border']};
+        background: {p['button']};
+        border: 1px solid rgba(255, 255, 255, 0.16);
         border-radius: 8px;
         padding: 5px 8px;
     }}
