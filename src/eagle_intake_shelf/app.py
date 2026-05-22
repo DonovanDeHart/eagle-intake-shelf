@@ -13,6 +13,7 @@ from .hotkey import GlobalHotkey
 from .settings_dialog import SettingsDialog
 from .shelves_dialog import ShelvesManagerDialog
 from . import theme, saved_shelves
+from .live_gate import LiveSessionState, parse_live_session_flag
 from .single_instance import SingleInstanceGuard
 from .log import get_logger
 
@@ -30,15 +31,17 @@ def run() -> int:
         log.info("Another Eagle Intake Shelf instance is already running; exiting.")
         return 0
 
-    app = QApplication(sys.argv)
+    live_requested, qt_argv = parse_live_session_flag(sys.argv)
+    app = QApplication(qt_argv)
     tray = None
     try:
         app.setApplicationName("Eagle Intake Shelf")
         app.setQuitOnLastWindowClosed(False)  # live in the tray
 
         config = ShelfConfig.load()
+        live_session = LiveSessionState.from_config(config, live_requested)
         theme.apply_theme(app, config.theme)
-        window = MainWindow(config)
+        window = MainWindow(config, live_session=live_session)
         tray = Tray(parent=app)
 
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -105,8 +108,12 @@ def run() -> int:
         window.raise_()
         window.activateWindow()
 
-        log.info("Eagle Intake Shelf started (live_writes_enabled=%s)",
-                 config.live_writes_enabled)
+        log.info(
+            "Eagle Intake Shelf started (live_writes_enabled=%s, live_session_requested=%s, live_session_active=%s)",
+            config.live_writes_enabled,
+            live_session.requested,
+            live_session.active,
+        )
         return app.exec()
     finally:
         if tray is not None:

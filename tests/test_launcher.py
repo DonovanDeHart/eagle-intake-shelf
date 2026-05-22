@@ -13,6 +13,7 @@ def test_launch_script_prefers_venv_pythonw_and_sets_pythonpath(tmp_path):
     assert str(app_root / ".venv" / "Scripts" / "pythonw.exe") in script
     assert f"set PYTHONPATH={app_root / 'src'}" in script
     assert "-m eagle_intake_shelf" in script
+    assert "--live-session" not in script
 
 
 def test_shortcut_powershell_uses_requested_location_and_launcher(tmp_path):
@@ -34,6 +35,7 @@ def test_shortcut_powershell_uses_requested_location_and_launcher(tmp_path):
     assert str(tmp_path / "Startup" / "Eagle Intake Shelf.lnk") in text
     assert str(script_path) in text
     assert str(tmp_path / "Programs" / "Eagle Intake Shelf.lnk") not in text
+    assert "--live-session" not in text
 
 
 def test_unknown_shortcut_location_is_rejected(tmp_path):
@@ -50,3 +52,25 @@ def test_unknown_shortcut_location_is_rejected(tmp_path):
         assert "taskbar" in str(exc)
     else:
         raise AssertionError("Expected ValueError")
+
+
+def test_startup_launcher_never_enables_live_session(monkeypatch, tmp_path):
+    from eagle_intake_shelf import startup
+
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
+    assert startup.set_enabled(True) is True
+
+    launcher = (
+        tmp_path
+        / "AppData"
+        / "Roaming"
+        / "Microsoft"
+        / "Windows"
+        / "Start Menu"
+        / "Programs"
+        / "Startup"
+        / "EagleIntakeShelf.cmd"
+    )
+    text = launcher.read_text(encoding="utf-8")
+    assert "-m eagle_intake_shelf" in text
+    assert "--live-session" not in text
