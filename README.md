@@ -48,19 +48,75 @@ pip install -r requirements.txt
 # copy and edit the config
 copy config\shelf_config.example.json config\shelf_config.json
 
-# launch
-$env:PYTHONPATH = "$PWD\src"
-python -m eagle_intake_shelf
+# launch once
+.\scripts\run_shelf.ps1
 ```
 
 The shelf starts in the system tray. Left-click the tray icon (or press the hotkey) to
 show/hide it. The **×** on the shelf hides it to the tray; use **Quit** in the tray menu
 to exit fully.
 
-### Autostart (optional)
+### Normal launch
+
+After first install, launch with either script:
+
+```powershell
+cd B:\AI\Tools\EagleIntakeShelf
+.\scripts\run_shelf.ps1
+```
+
+or double-click:
+
+```text
+B:\AI\Tools\EagleIntakeShelf\scripts\run_shelf.cmd
+```
+
+Both scripts set `PYTHONPATH` to `B:\AI\Tools\EagleIntakeShelf\src` and prefer
+`.venv\Scripts\pythonw.exe`, so the shelf opens like a Windows utility without leaving a
+console window behind. If the venv is missing, they fall back to `pythonw.exe` on `PATH`.
+
+### Desktop / Start Menu shortcuts
+
+Create a Desktop shortcut:
+
+```powershell
+cd B:\AI\Tools\EagleIntakeShelf
+.\scripts\create_shortcuts.ps1 -Desktop
+```
+
+Create a Start Menu shortcut:
+
+```powershell
+.\scripts\create_shortcuts.ps1 -StartMenu
+```
+
+You can combine locations:
+
+```powershell
+.\scripts\create_shortcuts.ps1 -Desktop -StartMenu
+```
+
+### Run at startup
 
 Toggle **Run at startup** in Settings (it manages a small, transparent `.cmd` launcher in
-your Windows Startup folder), or place a shortcut manually — see [packaging/](packaging/).
+your Windows Startup folder), or create a Startup shortcut manually:
+
+```powershell
+cd B:\AI\Tools\EagleIntakeShelf
+.\scripts\create_shortcuts.ps1 -Startup
+```
+
+### Troubleshooting launch
+
+- If nothing appears, check the tray overflow area first; the shelf may already be
+  running in the system tray.
+- If the shortcut does nothing, rerun first install from `B:\AI\Tools\EagleIntakeShelf`
+  and confirm `.venv\Scripts\pythonw.exe` exists.
+- If PowerShell blocks `run_shelf.ps1`, double-click `scripts\run_shelf.cmd` or run:
+  `powershell -ExecutionPolicy Bypass -File .\scripts\run_shelf.ps1`.
+- If imports fail, confirm `config\shelf_config.json` still has
+  `"live_writes_enabled": false` and that Eagle's Web API is enabled. The launcher does
+  not enable live writes.
 
 ---
 
