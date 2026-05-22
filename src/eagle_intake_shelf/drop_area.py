@@ -24,17 +24,18 @@ class DropArea(QFrame):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(10)
+        layout.setSpacing(8)
         layout.setAlignment(Qt.AlignCenter)
         self._icon = QLabel("▽", self)
         self._icon.setObjectName("DropIcon")
         self._icon.setAlignment(Qt.AlignCenter)
         layout.addWidget(self._icon)
 
-        self._label = QLabel("Drop items into the AI Funnel", self)
+        self._label = QLabel("Drop items into\nthe AI Funnel", self)
         self._label.setObjectName("DropText")
         self._label.setAlignment(Qt.AlignCenter)
         self._label.setWordWrap(True)
+        self._label.setMinimumWidth(220)
         layout.addWidget(self._label)
 
         self._badge = QLabel("", self)
@@ -85,7 +86,7 @@ class DropArea(QFrame):
                 f"Dropped — {rejected} item(s) skipped (.library paths are blocked)"
             )
         else:
-            self._label.setText("Drop items into the AI Funnel")
+            self._label.setText("Drop items into\nthe AI Funnel")
         if paths:
             self.pathsDropped.emit(paths)
         event.acceptProposedAction()

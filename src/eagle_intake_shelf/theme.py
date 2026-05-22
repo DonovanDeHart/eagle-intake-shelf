@@ -117,7 +117,8 @@ def _build_qss(p: dict) -> str:
     }}
     #AppIcon {{
         color: {p['accent']};
-        font-size: 34px;
+        font-size: 25px;
+        padding: 1px 0 0 0;
     }}
     #TitleLabel {{
         font-weight: 500;
@@ -191,9 +192,9 @@ def _build_qss(p: dict) -> str:
     QPushButton#IconButton {{
         background: transparent;
         border: none;
-        border-radius: 10px;
-        padding: 5px 8px;
-        font-size: 17px;
+        border-radius: 9px;
+        padding: 0px;
+        font-size: 16px;
     }}
     QPushButton#IconButton:hover {{
         background: {p['button']};
@@ -209,8 +210,18 @@ def _build_qss(p: dict) -> str:
         padding: 8px;
         selection-background-color: {p['accent']};
     }}
+    QPlainTextEdit#InstructionBox {{
+        background: {p['panel']};
+        border: 1px solid {p['drop_border']};
+        border-radius: 15px;
+        padding: 10px 12px;
+    }}
     QPlainTextEdit:focus, QLineEdit:focus {{
         border-color: {p['accent']};
+    }}
+    QPlainTextEdit#InstructionBox:focus {{
+        border-color: {p['drop_active']};
+        background: {p['panel_strong']};
     }}
     #DropArea {{
         border: 1px solid {p['drop_border']};
@@ -228,6 +239,7 @@ def _build_qss(p: dict) -> str:
     #DropText {{
         color: {p['text']};
         font-size: 15px;
+        line-height: 120%;
     }}
     QScrollArea {{ border: none; background: transparent; }}
     QListWidget {{

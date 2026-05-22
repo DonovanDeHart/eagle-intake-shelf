@@ -9,10 +9,11 @@ class InstructionBox(QPlainTextEdit):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setObjectName("InstructionBox")
         self.setPlaceholderText(
             "Optional: e.g. \"selfies into Personal/Selfies, approved\""
         )
-        self.setFixedHeight(64)
+        self.setFixedHeight(76)
 
     def instruction(self) -> str:
         return self.toPlainText().strip()
