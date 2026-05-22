@@ -17,8 +17,10 @@ from .config import ShelfConfig
 from .drop_area import DropArea
 from .instruction_box import InstructionBox
 from .review_view import ReviewView
+from .item_view import ItemView
+from .stack_preview import StackPreview
 from .worker import Worker
-from . import runner_bridge, staging
+from . import runner_bridge, staging, shelf_models
 from .instruction_parser import parse_instruction
 from .log import get_logger
 
@@ -37,6 +39,8 @@ class MainWindow(QWidget):
         self._last_audit_path: str | None = None
         self._drag_offset: QPoint | None = None
         self._worker: Worker | None = None
+        self._collapsed = False
+        self._expanded_size = None  # remembered before collapsing
 
         self.setWindowTitle("Eagle Intake Shelf")
         flags = Qt.FramelessWindowHint | Qt.Tool
@@ -70,6 +74,10 @@ class MainWindow(QWidget):
         bar.setContentsMargins(0, 0, 0, 0)
         title = QLabel("🪶 Eagle Intake Shelf")
         title.setObjectName("TitleLabel")
+        self._collapse_btn = QPushButton("▾")
+        self._collapse_btn.setObjectName("IconButton")
+        self._collapse_btn.setToolTip("Collapse / expand the shelf")
+        self._collapse_btn.clicked.connect(self.toggle_collapsed)
         self._pin = QPushButton("📌")
         self._pin.setObjectName("IconButton")
         self._pin.setCheckable(True)
@@ -86,10 +94,17 @@ class MainWindow(QWidget):
         close_btn.clicked.connect(self._hide_to_tray)
         bar.addWidget(title)
         bar.addStretch(1)
+        bar.addWidget(self._collapse_btn)
         bar.addWidget(self._pin)
         bar.addWidget(self._settings_btn)
         bar.addWidget(close_btn)
         root.addWidget(title_bar)
+
+        # Collapsed-mode stack preview (hidden until collapsed).
+        self._stack_preview = StackPreview()
+        self._stack_preview.expandRequested.connect(lambda: self.set_collapsed(False))
+        self._stack_preview.setVisible(False)
+        root.addWidget(self._stack_preview)
 
         self._stack = QStackedWidget()
         root.addWidget(self._stack, 1)
@@ -101,7 +116,12 @@ class MainWindow(QWidget):
         il.setSpacing(8)
         self._drop = DropArea()
         self._drop.pathsDropped.connect(self._on_paths_dropped)
-        il.addWidget(self._drop, 1)
+        il.addWidget(self._drop)
+        # Expanded item view (grid/list) shown once items are on the shelf.
+        self._item_view = ItemView(view_mode=self.config.default_view_mode)
+        self._item_view.itemsChanged.connect(self._on_items_changed)
+        self._item_view.setVisible(False)
+        il.addWidget(self._item_view, 1)
         instr_label = QLabel("Instruction (optional)")
         instr_label.setObjectName("SectionLabel")
         il.addWidget(instr_label)
@@ -162,11 +182,36 @@ class MainWindow(QWidget):
     # -- intake handlers -----------------------------------------------------
     def _on_paths_dropped(self, paths: list[str]) -> None:
         depth = self.config.folder_recurse_depth
-        expanded = staging.expand_candidates(paths, recurse_depth=depth)
-        self._candidate_paths = expanded
-        self._drop.set_count(len(expanded))
-        self._create_btn.setEnabled(len(expanded) > 0)
-        self._set_state("COLLECTED" if expanded else "IDLE")
+        new = staging.expand_candidates(paths, recurse_depth=depth)
+        # Accumulate onto the shelf rather than replacing (dedupe by path).
+        existing = set(self._candidate_paths)
+        for p in new:
+            if p not in existing:
+                self._candidate_paths.append(p)
+                existing.add(p)
+        self._refresh_shelf()
+        self._set_state("COLLECTED" if self._candidate_paths else "IDLE")
+
+    def _refresh_shelf(self) -> None:
+        """Sync the drop badge, item view, and stack preview to candidate_paths."""
+        items = shelf_models.build_items(self._candidate_paths)
+        count = len(items)
+        self._drop.set_count(count)
+        self._item_view.set_items(items)
+        self._item_view.setVisible(count > 0)
+        self._stack_preview.set_items(items)
+        # Shrink the drop strip once items are present so the list gets room.
+        self._drop.setMaximumHeight(90 if count > 0 else 16777215)
+        self._create_btn.setEnabled(count > 0)
+
+    def _on_items_changed(self, remaining_paths: list[str]) -> None:
+        """User removed item(s) from the shelf via the item view."""
+        self._candidate_paths = list(remaining_paths)
+        self._refresh_shelf()
+        if not self._candidate_paths:
+            self._set_state("IDLE")
+            if self.config.close_when_empty and not self._collapsed:
+                self._hide_to_tray()
 
     def _on_create_proposal(self) -> None:
         if not self._candidate_paths:
@@ -293,10 +338,31 @@ class MainWindow(QWidget):
     def _reset(self) -> None:
         self._candidate_paths = []
         self._proposal_result = None
-        self._drop.set_count(0)
         self._instruction.clear()
-        self._create_btn.setEnabled(False)
+        self._refresh_shelf()
         self._set_state("IDLE")
+
+    # -- collapsed / expanded shelf -----------------------------------------
+    def toggle_collapsed(self) -> None:
+        self.set_collapsed(not self._collapsed)
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        if collapsed == self._collapsed:
+            return
+        self._collapsed = collapsed
+        if collapsed:
+            self._expanded_size = (self.width(), self.height())
+            self._stack.setVisible(False)
+            self._stack_preview.setVisible(True)
+            self._collapse_btn.setText("▴")
+            self.resize(max(self.width(), 240), 150)
+        else:
+            self._stack.setVisible(True)
+            self._stack_preview.setVisible(False)
+            self._collapse_btn.setText("▾")
+            if self._expanded_size:
+                self.resize(*self._expanded_size)
+        log.info("collapsed=%s", collapsed)
 
     def _toggle_on_top(self, on: bool) -> None:
         was_visible = self.isVisible()
