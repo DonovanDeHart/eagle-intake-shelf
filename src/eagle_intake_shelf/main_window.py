@@ -64,21 +64,24 @@ class MainWindow(QWidget):
         # Translucent window holds a single rounded card; the gap leaves room for
         # the rounded corners to read as a floating shelf.
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(10, 10, 10, 10)
+        outer.setContentsMargins(8, 8, 8, 8)
         self._card = QFrame()
         self._card.setObjectName("Card")
         outer.addWidget(self._card)
 
         root = QVBoxLayout(self._card)
-        root.setContentsMargins(14, 12, 14, 14)
-        root.setSpacing(10)
+        root.setContentsMargins(20, 18, 20, 18)
+        root.setSpacing(14)
 
         # Title bar (drag handle + pin + settings + close-to-tray)
         title_bar = QWidget()
         title_bar.setObjectName("TitleBar")
         bar = QHBoxLayout(title_bar)
         bar.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("🪶 Eagle Intake Shelf")
+        bar.setSpacing(8)
+        icon = QLabel("🦅")
+        icon.setObjectName("AppIcon")
+        title = QLabel("Eagle Intake Shelf")
         title.setObjectName("TitleLabel")
         self._collapse_btn = QPushButton("▾")
         self._collapse_btn.setObjectName("IconButton")
@@ -98,6 +101,7 @@ class MainWindow(QWidget):
         close_btn.setObjectName("IconButton")
         close_btn.setToolTip("Close shelf (save / discard)")
         close_btn.clicked.connect(self._close_shelf)
+        bar.addWidget(icon)
         bar.addWidget(title)
         bar.addStretch(1)
         bar.addWidget(self._collapse_btn)
@@ -108,6 +112,7 @@ class MainWindow(QWidget):
 
         # Shelf header: name + rename + status badge.
         header = QHBoxLayout()
+        header.setSpacing(6)
         self._shelf_name_label = QLabel(self._shelf_name)
         self._shelf_name_label.setObjectName("ShelfName")
         self._rename_btn = QPushButton("✎")
@@ -135,7 +140,7 @@ class MainWindow(QWidget):
         intake = QWidget()
         il = QVBoxLayout(intake)
         il.setContentsMargins(0, 0, 0, 0)
-        il.setSpacing(8)
+        il.setSpacing(12)
         self._drop = DropArea()
         self._drop.pathsDropped.connect(self._on_paths_dropped)
         il.addWidget(self._drop)
@@ -149,14 +154,21 @@ class MainWindow(QWidget):
         il.addWidget(instr_label)
         self._instruction = InstructionBox()
         il.addWidget(self._instruction)
+        actions = QWidget()
+        actions.setObjectName("BottomActions")
+        action_row = QHBoxLayout(actions)
+        action_row.setContentsMargins(0, 0, 0, 0)
+        action_row.setSpacing(12)
         self._create_btn = QPushButton("Create Proposal")
         self._create_btn.setObjectName("Primary")
         self._create_btn.setEnabled(False)
         self._create_btn.clicked.connect(self._on_create_proposal)
-        il.addWidget(self._create_btn)
         self._clear_btn = QPushButton("Clear")
+        self._clear_btn.setObjectName("SecondaryAction")
         self._clear_btn.clicked.connect(self._reset)
-        il.addWidget(self._clear_btn)
+        action_row.addWidget(self._create_btn)
+        action_row.addWidget(self._clear_btn)
+        il.addWidget(actions)
         self._stack.addWidget(intake)
 
         # --- Page 1: review ---
@@ -167,7 +179,10 @@ class MainWindow(QWidget):
 
         # --- Page 2: busy/result ---
         self._status_page = QWidget()
+        self._status_page.setObjectName("StatusPanel")
         sl = QVBoxLayout(self._status_page)
+        sl.setContentsMargins(14, 14, 14, 14)
+        sl.setSpacing(10)
         self._status_label = QLabel("")
         self._status_label.setWordWrap(True)
         self._status_label.setAlignment(Qt.AlignTop)
@@ -223,7 +238,7 @@ class MainWindow(QWidget):
         self._item_view.setVisible(count > 0)
         self._stack_preview.set_items(items)
         # Shrink the drop strip once items are present so the list gets room.
-        self._drop.setMaximumHeight(90 if count > 0 else 16777215)
+        self._drop.setMaximumHeight(120 if count > 0 else 16777215)
         self._create_btn.setEnabled(count > 0)
 
     def _on_items_changed(self, remaining_paths: list[str]) -> None:

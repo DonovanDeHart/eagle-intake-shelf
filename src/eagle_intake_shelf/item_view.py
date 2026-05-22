@@ -71,11 +71,12 @@ class ItemView(QWidget):
 
     def __init__(self, parent=None, view_mode: str = "grid"):
         super().__init__(parent)
+        self.setObjectName("GlassPanel")
         self._items: list[ShelfItem] = []
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(6)
+        root.setContentsMargins(12, 12, 12, 12)
+        root.setSpacing(8)
 
         bar = QHBoxLayout()
         self._count = QLabel("0 items")
@@ -98,7 +99,7 @@ class ItemView(QWidget):
 
         self._list = QListWidget()
         self._list.setSelectionMode(QListWidget.ExtendedSelection)
-        self._list.setIconSize(QSize(64, 64))
+        self._list.setIconSize(QSize(72, 72))
         self._list.itemDoubleClicked.connect(lambda _: self._open_selected())
         root.addWidget(self._list, 1)
 
@@ -108,6 +109,7 @@ class ItemView(QWidget):
         self._explorer_btn = QPushButton("Show in Explorer")
         self._explorer_btn.clicked.connect(self._explorer_selected)
         self._remove_btn = QPushButton("Remove")
+        self._remove_btn.setObjectName("SecondaryAction")
         self._remove_btn.clicked.connect(self._remove_selected)
         actions.addWidget(self._open_btn)
         actions.addWidget(self._explorer_btn)
@@ -129,7 +131,7 @@ class ItemView(QWidget):
         self._view_mode = mode
         if mode == "grid":
             self._list.setViewMode(QListWidget.IconMode)
-            self._list.setGridSize(QSize(96, 96))
+            self._list.setGridSize(QSize(112, 118))
             self._list.setWordWrap(True)
         else:
             self._list.setViewMode(QListWidget.ListMode)

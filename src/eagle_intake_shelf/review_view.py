@@ -39,12 +39,15 @@ class ReviewView(QWidget):
 
     def __init__(self, parent=None, live_writes_enabled: bool = False):
         super().__init__(parent)
+        self.setObjectName("ReviewPanel")
         self._md_path: str | None = None
         self._live_writes_enabled = live_writes_enabled
 
         root = QVBoxLayout(self)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(10)
         self._heading = QLabel("Review proposal")
-        self._heading.setStyleSheet("font-weight: bold; font-size: 14px;")
+        self._heading.setStyleSheet("font-weight: 600; font-size: 18px;")
         root.addWidget(self._heading)
 
         # Safety line shown before validation.
