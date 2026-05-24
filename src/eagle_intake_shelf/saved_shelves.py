@@ -28,7 +28,14 @@ log = get_logger("saved_shelves")
 _REPO_ROOT = Path(__file__).resolve().parents[2]  # .../EagleIntakeShelf
 _STORE_DIR = _REPO_ROOT / "data" / "shelves"
 
-VALID_STATUSES = ("draft", "proposed", "validated", "imported", "archived")
+VALID_STATUSES = (
+    "draft",
+    "proposed",
+    "validated",
+    "live-smoke-complete",
+    "imported",
+    "archived",
+)
 
 
 def store_dir() -> str:

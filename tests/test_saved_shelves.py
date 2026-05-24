@@ -93,6 +93,15 @@ def test_schema_migration_defaults():
     assert bad.status == "draft"
 
 
+def test_live_smoke_complete_status_round_trips():
+    shelf = saved_shelves.SavedShelf.from_dict({
+        "display_name": "smoke",
+        "status": "live-smoke-complete",
+    })
+
+    assert shelf.status == "live-smoke-complete"
+
+
 def test_saved_shelf_ignores_live_approval_fields():
     shelf = saved_shelves.SavedShelf.from_dict({
         "display_name": "legacy",
