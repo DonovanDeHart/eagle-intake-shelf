@@ -23,7 +23,7 @@ from .worker import Worker
 from . import runner_bridge, staging, shelf_models, saved_shelves
 from .instruction_parser import parse_instruction
 from .live_approval_dialog import LiveApprovalDialog
-from .live_gate import ApprovalRecord, GateProof, LiveSessionState
+from .live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
 from .log import get_logger
 
 log = get_logger("main_window")
@@ -183,7 +183,10 @@ class MainWindow(QWidget):
         self._stack.addWidget(intake)
 
         # --- Page 1: review ---
-        self._review = ReviewView(live_writes_enabled=self.live_session.active)
+        self._review = ReviewView(
+            live_writes_enabled=self.live_session.active,
+            live_pilot_enabled=bool(self.config.live_pilot_enabled),
+        )
         self._review.backClicked.connect(self._reset)
         self._review.approveClicked.connect(self._on_approve)
         self._stack.addWidget(self._review)
@@ -319,21 +322,38 @@ class MainWindow(QWidget):
     def _on_live_approve(self) -> None:
         """Run the pre-approval live gate for a one-item smoke test."""
         assert self._proposal_result is not None
+        gate_mode = self._review.selected_live_gate_mode()
         expected_count_before = runner_bridge.get_current_item_count(self.config.runner_dir)
         preflight = runner_bridge.run_live_preflight(
             self._proposal_result.proposal_json_path,
             expected_count_before,
             self.config.runner_dir,
+            gate_mode=gate_mode,
+            pilot_enabled=bool(self.config.live_pilot_enabled),
+            pilot_proposal_id=self.config.live_pilot_proposal_id,
         )
         if not preflight.passed:
             proposal_id = preflight.proposal_id or self._proposal_result.proposal.get("proposal_id", "")
+            expected_returned_id_count = getattr(
+                preflight, "expected_returned_id_count", preflight.approved_count
+            )
             failed_proof = GateProof(
                 proposal_id=proposal_id,
                 proposal_json_path=self._proposal_result.proposal_json_path,
                 live_session=self.live_session,
                 approval=ApprovalRecord.from_typed_phrase(proposal_id, ""),
                 preflight_passed=False,
-                smoke_test=(preflight.approved_count == 1),
+                smoke_test=(gate_mode == LiveGateMode.SMOKE and preflight.approved_count == 1),
+                gate_mode=gate_mode,
+                approved_count=preflight.approved_count,
+                expected_count_before=expected_count_before,
+                expected_count_after=preflight.expected_count_after,
+                expected_returned_id_count=expected_returned_id_count,
+                pilot_enabled=bool(self.config.live_pilot_enabled),
+                pilot_proposal_id_match=(
+                    bool(self.config.live_pilot_proposal_id)
+                    and self.config.live_pilot_proposal_id == proposal_id
+                ),
             )
             logs_dir = os.path.join(
                 os.path.dirname(self.config.inbox_root.rstrip("/\\")), "Eagle_Logs"
@@ -362,6 +382,9 @@ class MainWindow(QWidget):
 
         proposal = self._proposal_result.proposal
         scan = proposal.get("scan_summary", {})
+        expected_returned_id_count = getattr(
+            preflight, "expected_returned_id_count", preflight.approved_count
+        )
         dialog = LiveApprovalDialog(
             proposal_id=preflight.proposal_id or proposal.get("proposal_id", ""),
             proposal_json_path=self._proposal_result.proposal_json_path,
@@ -371,6 +394,8 @@ class MainWindow(QWidget):
             unsupported_count=scan.get("unsupported", 0),
             expected_count_before=expected_count_before,
             expected_count_after=preflight.expected_count_after or expected_count_before,
+            expected_returned_id_count=expected_returned_id_count,
+            gate_mode=gate_mode,
             audit_destination=os.path.join(
                 os.path.dirname(self.config.inbox_root.rstrip("/\\")), "Eagle_Logs"
             ),
@@ -385,9 +410,19 @@ class MainWindow(QWidget):
             live_session=self.live_session,
             approval=dialog.approval_record(),
             preflight_passed=preflight.passed,
-            smoke_test=(preflight.approved_count == 1),
+            smoke_test=(gate_mode == LiveGateMode.SMOKE and preflight.approved_count == 1),
+            gate_mode=gate_mode,
+            approved_count=preflight.approved_count,
+            expected_count_before=expected_count_before,
+            expected_count_after=preflight.expected_count_after,
+            expected_returned_id_count=expected_returned_id_count,
+            pilot_enabled=bool(self.config.live_pilot_enabled),
+            pilot_proposal_id_match=(
+                bool(self.config.live_pilot_proposal_id)
+                and self.config.live_pilot_proposal_id == (preflight.proposal_id or proposal.get("proposal_id", ""))
+            ),
         )
-        self._show_busy("Running LIVE smoke test…")
+        self._show_busy("Running LIVE pilot…" if gate_mode == LiveGateMode.PILOT else "Running LIVE smoke test…")
 
         def job():
             return runner_bridge.apply(

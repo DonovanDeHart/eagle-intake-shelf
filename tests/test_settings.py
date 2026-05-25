@@ -35,7 +35,30 @@ def test_settings_accept_persists_and_keeps_live_disabled(monkeypatch, tmp_path)
     assert cfg.close_when_empty is True
     assert cfg.show_developer_paths is True
     assert cfg.live_writes_enabled is False  # never enabled here
+    assert cfg.live_pilot_enabled is False
     assert saved.get("live_writes_enabled") is False
+    assert saved.get("live_pilot_enabled") is False
+    assert saved.get("live_pilot_proposal_id") == ""
+
+
+def test_live_pilot_defaults_are_disabled():
+    from eagle_intake_shelf.config import DEFAULTS, ShelfConfig
+
+    cfg = ShelfConfig()
+    assert DEFAULTS["live_pilot_enabled"] is False
+    assert DEFAULTS["live_pilot_proposal_id"] == ""
+    assert cfg.live_pilot_enabled is False
+    assert cfg.live_pilot_proposal_id == ""
+
+
+def test_example_config_keeps_live_pilot_disabled():
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "config" / "shelf_config.example.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["live_pilot_enabled"] is False
+    assert raw["live_pilot_proposal_id"] == ""
 
 
 def test_live_checkbox_is_disabled_and_unchecked():

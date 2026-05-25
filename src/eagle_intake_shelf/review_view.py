@@ -6,8 +6,10 @@ import os
 from PySide6.QtCore import Qt, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget,
 )
+
+from .live_gate import LiveGateMode
 
 
 def summarize(proposal: dict) -> dict:
@@ -37,11 +39,12 @@ class ReviewView(QWidget):
     approveClicked = Signal()
     backClicked = Signal()
 
-    def __init__(self, parent=None, live_writes_enabled: bool = False):
+    def __init__(self, parent=None, live_writes_enabled: bool = False, live_pilot_enabled: bool = False):
         super().__init__(parent)
         self.setObjectName("ReviewPanel")
         self._md_path: str | None = None
         self._live_writes_enabled = live_writes_enabled
+        self._live_pilot_enabled = live_pilot_enabled
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 14, 14, 14)
@@ -55,6 +58,18 @@ class ReviewView(QWidget):
         self._safety.setObjectName("SafetyLabel")
         self._safety.setVisible(not live_writes_enabled)
         root.addWidget(self._safety)
+
+        mode_row = QHBoxLayout()
+        self._live_smoke = QRadioButton("Live Smoke")
+        self._live_pilot = QRadioButton("Live Pilot")
+        self._live_smoke.setChecked(True)
+        self._live_pilot.setEnabled(bool(live_pilot_enabled))
+        mode_row.addWidget(self._live_smoke)
+        mode_row.addWidget(self._live_pilot)
+        self._mode_widget = QWidget()
+        self._mode_widget.setLayout(mode_row)
+        self._mode_widget.setVisible(bool(live_writes_enabled))
+        root.addWidget(self._mode_widget)
 
         self._counts = QLabel("")
         root.addWidget(self._counts)
@@ -93,12 +108,19 @@ class ReviewView(QWidget):
         # "&&" renders as a single "&" in a Qt button (mnemonic escaping).
         return "Validate Dry Run" if not self._live_writes_enabled else "Approve && Import"
 
+    def selected_live_gate_mode(self) -> LiveGateMode:
+        if self._live_writes_enabled and self._live_pilot_enabled and self._live_pilot.isChecked():
+            return LiveGateMode.PILOT
+        return LiveGateMode.SMOKE
+
     def load(self, proposal: dict, md_path: str | None) -> None:
         self._md_path = md_path
         # Re-assert the safety-forward label + safety line on every render so all
         # review paths (file-drop, folder-drop, duplicate/unsupported) are identical.
         self._approve.setText(self._action_label())
         self._safety.setVisible(not self._live_writes_enabled)
+        self._mode_widget.setVisible(bool(self._live_writes_enabled))
+        self._live_pilot.setEnabled(bool(self._live_pilot_enabled))
         s = summarize(proposal)
         self._counts.setText(
             f"✅ {s['approved']} to import   "

@@ -25,6 +25,8 @@ def test_live_approval_requires_exact_proposal_bound_phrase():
         unsupported_count=0,
         expected_count_before=346,
         expected_count_after=347,
+        expected_returned_id_count=1,
+        gate_mode="smoke",
         audit_destination="B:/AI/Staging/Eagle_Logs",
     )
 
@@ -36,3 +38,29 @@ def test_live_approval_requires_exact_proposal_bound_phrase():
     dialog.phrase_input.setText("ENABLE LIVE IMPORT FOR proposal_a")
     assert dialog.approve_button.isEnabled() is True
     assert dialog.approval_record().matched is True
+
+
+def test_live_approval_dialog_labels_pilot_mode_and_returned_id_count():
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from eagle_intake_shelf.live_gate import LiveGateMode
+    from eagle_intake_shelf.live_approval_dialog import LiveApprovalDialog
+
+    dialog = LiveApprovalDialog(
+        proposal_id="intake_20260525T101628Z",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260525T101628Z.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260525T101628Z.md",
+        approved_count=3,
+        deferred_count=0,
+        unsupported_count=0,
+        expected_count_before=349,
+        expected_count_after=352,
+        expected_returned_id_count=3,
+        gate_mode=LiveGateMode.PILOT,
+        audit_destination="B:/AI/Staging/Eagle_Logs",
+    )
+
+    assert "LIVE PILOT APPLY" in dialog._warning.text()
+    assert dialog._mode_value.text() == "pilot"
+    assert dialog._expected_returned_value.text() == "3"
+    assert dialog.approve_button.text() == "Run Live Pilot"

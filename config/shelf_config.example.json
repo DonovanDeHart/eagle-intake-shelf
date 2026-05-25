@@ -13,6 +13,8 @@
   "expected_count": 346,
   "folder_recurse_depth": 1,
   "live_writes_enabled": false,
+  "live_pilot_enabled": false,
+  "live_pilot_proposal_id": "",
   "theme": "Solid Modern",
   "run_at_startup": false,
   "close_when_empty": false,

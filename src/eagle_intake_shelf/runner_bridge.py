@@ -28,7 +28,7 @@ from pathlib import Path
 from dataclasses import dataclass
 from typing import Optional
 
-from .live_gate import GateProof
+from .live_gate import GateProof, LiveGateMode, normalize_gate_mode
 from .log import get_logger
 
 log = get_logger("runner_bridge")
@@ -94,6 +94,8 @@ class LivePreflightResult:
     proposal_id: Optional[str] = None
     approved_count: int = 0
     expected_count_after: Optional[int] = None
+    expected_returned_id_count: Optional[int] = None
+    gate_mode: str = LiveGateMode.SMOKE.value
 
     def add(self, name: str, status: str, detail: str = "") -> None:
         self.checks.append({"name": name, "status": status, "detail": detail})
@@ -107,6 +109,8 @@ class LivePreflightResult:
             "proposal_id": self.proposal_id,
             "approved_count": self.approved_count,
             "expected_count_after": self.expected_count_after,
+            "expected_returned_id_count": self.expected_returned_id_count,
+            "gate_mode": self.gate_mode,
         }
 
 
@@ -130,9 +134,13 @@ def run_live_preflight(
     proposal_json_path: str,
     expected_count: int,
     runner_dir: str,
+    gate_mode: LiveGateMode | str = LiveGateMode.SMOKE,
+    pilot_enabled: bool = False,
+    pilot_proposal_id: str = "",
 ) -> LivePreflightResult:
-    """Read-only live gate preflight for the first single-item smoke test."""
-    result = LivePreflightResult(passed=True, checks=[])
+    """Read-only live gate preflight for smoke or exact-scope pilot gates."""
+    mode = normalize_gate_mode(gate_mode)
+    result = LivePreflightResult(passed=True, checks=[], gate_mode=mode.value)
     r = _load_runner(runner_dir)
     cfg = r["config"]
 
@@ -165,11 +173,30 @@ def run_live_preflight(
     candidates = proposal.get("approved_candidates", [])
     result.approved_count = len(candidates)
     result.expected_count_after = expected_count + len(candidates)
-    result.add(
-        "smoke_candidate_count",
-        "PASS" if len(candidates) == 1 else "FAIL",
-        f"approved={len(candidates)}",
-    )
+    result.expected_returned_id_count = len(candidates)
+    if mode == LiveGateMode.SMOKE:
+        result.add(
+            "smoke_candidate_count",
+            "PASS" if len(candidates) == 1 else "FAIL",
+            f"approved={len(candidates)}",
+        )
+    else:
+        result.add(
+            "pilot_config_enabled",
+            "PASS" if pilot_enabled else "FAIL",
+            f"live_pilot_enabled={pilot_enabled}",
+        )
+        proposal_matches = bool(pilot_proposal_id and pilot_proposal_id == proposal_id)
+        result.add(
+            "pilot_proposal_id",
+            "PASS" if proposal_matches else "FAIL",
+            f"configured={pilot_proposal_id or '<empty>'}, active={proposal_id}",
+        )
+        result.add(
+            "pilot_candidate_count",
+            "PASS" if len(candidates) == 3 else "FAIL",
+            f"approved={len(candidates)}",
+        )
 
     client = r["eagle_client"].EagleClient()
     try:
@@ -197,6 +224,7 @@ def run_live_preflight(
         except Exception as e:
             result.add("mcp_backend", "FAIL", str(e))
 
+    ai_root = os.path.normcase(os.path.abspath(getattr(cfg, "AI_ROOT", "")))
     test_batches_dir = os.path.normcase(os.path.abspath(getattr(cfg, "TEST_BATCHES_DIR", "")))
     eagle_inbox_dir = os.path.normcase(os.path.abspath(getattr(cfg, "EAGLE_INBOX", "")))
     manifest_entries = _load_intake_manifest_entries(cfg, proposal_id)
@@ -217,16 +245,28 @@ def run_live_preflight(
 
         sha = candidate.get("sha256")
         result.add(f"candidate_sha256:{idx}", "PASS" if bool(sha) else "FAIL", str(sha or "missing"))
-        _check_smoke_source_path(
-            result=result,
-            idx=idx,
-            candidate_path=path,
-            candidate_sha256=sha,
-            manifest_entries=manifest_entries,
-            test_batches_dir=test_batches_dir,
-            eagle_inbox_dir=eagle_inbox_dir,
-            cfg=cfg,
-        )
+        if mode == LiveGateMode.SMOKE:
+            _check_smoke_source_path(
+                result=result,
+                idx=idx,
+                candidate_path=path,
+                candidate_sha256=sha,
+                manifest_entries=manifest_entries,
+                test_batches_dir=test_batches_dir,
+                eagle_inbox_dir=eagle_inbox_dir,
+                cfg=cfg,
+            )
+        else:
+            _check_pilot_source_path(
+                result=result,
+                idx=idx,
+                candidate_path=path,
+                candidate_sha256=sha,
+                manifest_entries=manifest_entries,
+                ai_root=ai_root,
+                eagle_inbox_dir=eagle_inbox_dir,
+                cfg=cfg,
+            )
 
         tags = list(candidate.get("proposed_tags") or [])
         if validator:
@@ -243,6 +283,16 @@ def run_live_preflight(
             "PASS" if len(status_tags) == 1 else "FAIL",
             f"count={len(status_tags)}",
         )
+
+        folder_ids = candidate.get("folder_ids") or []
+        if candidate.get("proposed_folder") and not folder_ids:
+            result.add(
+                f"candidate_folder_assignment:{idx}",
+                "PASS",
+                "proposed_folder present but no folder_ids; folder assignment will not run.",
+            )
+        elif folder_ids:
+            result.add(f"candidate_folder_assignment:{idx}", "PASS", f"folder_ids={folder_ids}")
 
     return result
 
@@ -328,6 +378,72 @@ def _check_smoke_source_path(
     )
 
 
+def _check_pilot_source_path(
+    *,
+    result: LivePreflightResult,
+    idx: int,
+    candidate_path: str,
+    candidate_sha256: Optional[str],
+    manifest_entries: list[dict],
+    ai_root: str,
+    eagle_inbox_dir: str,
+    cfg,
+) -> None:
+    abs_candidate = os.path.normcase(os.path.abspath(candidate_path))
+    if not _is_under(abs_candidate, ai_root):
+        result.add(f"pilot_candidate_path:{idx}", "FAIL", candidate_path)
+        return
+    result.add(f"pilot_candidate_path:{idx}", "PASS", candidate_path)
+
+    if not _is_under(abs_candidate, eagle_inbox_dir):
+        result.add(f"pilot_manifest_source:{idx}", "FAIL", "Pilot candidate is not a staged Eagle_Inbox file.")
+        result.add(f"pilot_hash_match:{idx}", "FAIL", "No manifest source to hash-match.")
+        return
+
+    entry = _manifest_entry_for_dest(manifest_entries, candidate_path)
+    if not entry:
+        result.add(f"pilot_manifest_source:{idx}", "FAIL", "No active manifest entry for staged candidate.")
+        result.add(f"pilot_hash_match:{idx}", "FAIL", "No manifest source to hash-match.")
+        return
+
+    source = str(entry.get("source") or "")
+    dest = str(entry.get("dest") or "")
+    try:
+        if hasattr(cfg, "assert_safe_path"):
+            cfg.assert_safe_path(source)
+            cfg.assert_safe_path(dest)
+    except ValueError as e:
+        result.add(f"pilot_manifest_source:{idx}", "FAIL", str(e))
+        return
+
+    abs_source = os.path.normcase(os.path.abspath(source))
+    source_in_ai = _is_under(abs_source, ai_root)
+    result.add(
+        f"pilot_manifest_source:{idx}",
+        "PASS" if source_in_ai else "FAIL",
+        source,
+    )
+    if not source_in_ai:
+        result.add(f"pilot_hash_match:{idx}", "FAIL", "Manifest source is outside AI_ROOT.")
+        return
+    if not os.path.isfile(source):
+        result.add(f"pilot_hash_match:{idx}", "FAIL", f"Missing manifest source: {source}")
+        return
+    if not os.path.isfile(candidate_path):
+        result.add(f"pilot_hash_match:{idx}", "FAIL", f"Missing staged candidate: {candidate_path}")
+        return
+
+    source_hash = _sha256_file(source)
+    staged_hash = _sha256_file(candidate_path)
+    expected_hash = str(candidate_sha256 or "").lower()
+    hashes_match = bool(expected_hash and source_hash == staged_hash == expected_hash)
+    result.add(
+        f"pilot_hash_match:{idx}",
+        "PASS" if hashes_match else "FAIL",
+        f"source={source_hash}, staged={staged_hash}, proposal={expected_hash or 'missing'}",
+    )
+
+
 def _manifest_entry_for_dest(entries: list[dict], candidate_path: str) -> Optional[dict]:
     candidate = os.path.normcase(os.path.abspath(candidate_path))
     for entry in entries:
@@ -335,6 +451,14 @@ def _manifest_entry_for_dest(entries: list[dict], candidate_path: str) -> Option
         if dest and os.path.normcase(os.path.abspath(str(dest))) == candidate:
             return entry
     return None
+
+
+def _is_under(path: str, root: str) -> bool:
+    if not root:
+        return False
+    norm_path = os.path.normcase(os.path.abspath(path))
+    norm_root = os.path.normcase(os.path.abspath(root))
+    return norm_path == norm_root or norm_path.startswith(norm_root + os.sep)
 
 
 def _sha256_file(path: str) -> str:
@@ -462,10 +586,17 @@ def apply(
         "apply": bool(live),
     }
     if live and gate_proof is not None:
+        expected_after = (
+            gate_proof.expected_count_after
+            if gate_proof.expected_count_after is not None
+            else expected_count + gate_proof.approved_count
+        )
         kwargs["audit_metadata"] = {
             "gate_results": gate_proof.to_audit_dict(),
             "proposal_json_path": proposal_json_path,
-            "expected_item_count_after": expected_count + 1,
+            "expected_item_count_after": expected_after,
+            "expected_returned_id_count": gate_proof.expected_returned_id_count,
+            "folder_assignment_enabled": False,
             "rollback_limitation": "No transactional rollback; no cleanup attempted.",
         }
     result_obj = r["apply_runner"].apply_proposal(**kwargs)

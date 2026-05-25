@@ -77,7 +77,7 @@ def test_approval_record_rejects_generic_or_wrong_proposal_phrase():
 
 def test_gate_proof_requires_active_session_and_matching_approval():
     from eagle_intake_shelf.config import ShelfConfig
-    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveSessionState
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
 
     session = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True)
     approval = ApprovalRecord.from_typed_phrase(
@@ -91,6 +91,8 @@ def test_gate_proof_requires_active_session_and_matching_approval():
         approval=approval,
         preflight_passed=True,
         smoke_test=True,
+        gate_mode=LiveGateMode.SMOKE,
+        approved_count=1,
     )
 
     assert proof.valid is True
@@ -118,3 +120,102 @@ def test_gate_proof_rejects_inactive_session_or_failed_preflight():
     assert proof.valid is False
     assert any("session" in reason.lower() for reason in proof.failure_reasons)
     assert any("preflight" in reason.lower() for reason in proof.failure_reasons)
+
+
+def test_smoke_gate_proof_still_rejects_three_candidates():
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    session = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True)
+    proof = GateProof(
+        proposal_id="proposal_a",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        live_session=session,
+        approval=ApprovalRecord.from_typed_phrase("proposal_a", "ENABLE LIVE IMPORT FOR proposal_a"),
+        preflight_passed=True,
+        smoke_test=False,
+        gate_mode=LiveGateMode.SMOKE,
+        approved_count=3,
+    )
+
+    assert proof.valid is False
+    assert any("single-item" in reason for reason in proof.failure_reasons)
+
+
+def test_pilot_gate_proof_requires_exact_scope_and_proposal_match():
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    session = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True)
+    proof = GateProof(
+        proposal_id="intake_20260525T101628Z",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260525T101628Z.json",
+        live_session=session,
+        approval=ApprovalRecord.from_typed_phrase(
+            "intake_20260525T101628Z",
+            "ENABLE LIVE IMPORT FOR intake_20260525T101628Z",
+        ),
+        preflight_passed=True,
+        smoke_test=False,
+        gate_mode=LiveGateMode.PILOT,
+        approved_count=3,
+        expected_count_before=349,
+        expected_count_after=352,
+        expected_returned_id_count=3,
+        pilot_enabled=True,
+        pilot_proposal_id_match=True,
+    )
+
+    assert proof.valid is True
+    audit = proof.to_audit_dict()
+    assert audit["gate_mode"] == "pilot"
+    assert audit["approved_count"] == 3
+    assert audit["expected_item_count_before"] == 349
+    assert audit["expected_item_count_after"] == 352
+    assert audit["expected_returned_id_count"] == 3
+
+
+def test_pilot_gate_proof_rejects_non_three_candidate_counts():
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    session = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True)
+    for count in (1, 2, 4, 5):
+        proof = GateProof(
+            proposal_id="proposal_a",
+            proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+            live_session=session,
+            approval=ApprovalRecord.from_typed_phrase("proposal_a", "ENABLE LIVE IMPORT FOR proposal_a"),
+            preflight_passed=True,
+            smoke_test=False,
+            gate_mode=LiveGateMode.PILOT,
+            approved_count=count,
+            pilot_enabled=True,
+            pilot_proposal_id_match=True,
+        )
+
+        assert proof.valid is False
+        assert any("exactly 3" in reason for reason in proof.failure_reasons)
+
+
+def test_pilot_gate_proof_requires_pilot_config_and_proposal_id_match():
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    session = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True)
+    proof = GateProof(
+        proposal_id="proposal_a",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        live_session=session,
+        approval=ApprovalRecord.from_typed_phrase("proposal_a", "ENABLE LIVE IMPORT FOR proposal_a"),
+        preflight_passed=True,
+        smoke_test=False,
+        gate_mode=LiveGateMode.PILOT,
+        approved_count=3,
+        pilot_enabled=False,
+        pilot_proposal_id_match=False,
+    )
+
+    assert proof.valid is False
+    assert any("Pilot live gate is not enabled" in reason for reason in proof.failure_reasons)
+    assert any("pilot proposal id" in reason.lower() for reason in proof.failure_reasons)

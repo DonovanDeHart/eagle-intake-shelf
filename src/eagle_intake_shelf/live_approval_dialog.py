@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QVBoxLayout,
 )
 
-from .live_gate import ApprovalRecord, approval_phrase
+from .live_gate import ApprovalRecord, approval_phrase, normalize_gate_mode
 
 
 class LiveApprovalDialog(QDialog):
@@ -23,29 +23,35 @@ class LiveApprovalDialog(QDialog):
         unsupported_count: int,
         expected_count_before: int,
         expected_count_after: int,
+        expected_returned_id_count: int,
+        gate_mode: str,
         audit_destination: str,
         parent=None,
     ):
         super().__init__(parent)
         self.proposal_id = proposal_id
         self._expected_phrase = approval_phrase(proposal_id)
+        mode = normalize_gate_mode(gate_mode).value
+        title = "LIVE PILOT APPLY" if mode == "pilot" else "LIVE SMOKE APPLY"
         self.setWindowTitle("Live import approval")
         self.setMinimumWidth(520)
 
         root = QVBoxLayout(self)
-        warning = QLabel(
-            "<b>LIVE APPLY</b><br>"
-            "This one-item smoke test will write to Eagle if approved. "
+        self._warning = QLabel(
+            f"<b>{title}</b><br>"
+            "This supervised live operation will write to Eagle if approved. "
             "Eagle imports are not transactional and no automatic cleanup will run."
         )
-        warning.setObjectName("SafetyLabel")
-        warning.setWordWrap(True)
-        root.addWidget(warning)
+        self._warning.setObjectName("SafetyLabel")
+        self._warning.setWordWrap(True)
+        root.addWidget(self._warning)
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignLeft)
         root.addLayout(form)
         form.addRow("Proposal ID", QLabel(proposal_id))
+        self._mode_value = QLabel(mode)
+        form.addRow("Gate mode", self._mode_value)
         form.addRow("Proposal JSON", QLabel(proposal_json_path))
         form.addRow("Proposal MD", QLabel(proposal_md_path))
         form.addRow("Approved", QLabel(str(approved_count)))
@@ -53,6 +59,8 @@ class LiveApprovalDialog(QDialog):
         form.addRow("Unsupported", QLabel(str(unsupported_count)))
         form.addRow("Expected before", QLabel(str(expected_count_before)))
         form.addRow("Expected after", QLabel(str(expected_count_after)))
+        self._expected_returned_value = QLabel(str(expected_returned_id_count))
+        form.addRow("Expected returned IDs", self._expected_returned_value)
         form.addRow("Audit destination", QLabel(audit_destination))
 
         prompt = QLabel(f"Type exactly: {self._expected_phrase}")
@@ -66,7 +74,7 @@ class LiveApprovalDialog(QDialog):
         self._buttons.accepted.connect(self.accept)
         self._buttons.rejected.connect(self.reject)
         self.approve_button = self._buttons.button(QDialogButtonBox.Ok)
-        self.approve_button.setText("Run Live Smoke Test")
+        self.approve_button.setText("Run Live Pilot" if mode == "pilot" else "Run Live Smoke Test")
         self.approve_button.setEnabled(False)
         root.addWidget(self._buttons)
 

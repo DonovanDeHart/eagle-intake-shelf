@@ -193,6 +193,96 @@ def test_live_approve_runs_preflight_before_apply(monkeypatch, store, tmp_path):
     ]
 
 
+def test_live_pilot_selection_passes_pilot_gate_mode(monkeypatch, store, tmp_path):
+    from dataclasses import dataclass
+    from PySide6.QtWidgets import QDialog
+    from eagle_intake_shelf import main_window, runner_bridge
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import LiveGateMode, LiveSessionState
+    from eagle_intake_shelf.main_window import MainWindow
+
+    pytest.importorskip("PySide6")
+    _qt_app()
+    cfg = ShelfConfig(
+        live_writes_enabled=True,
+        live_pilot_enabled=True,
+        live_pilot_proposal_id="proposal_a",
+    )
+    w = MainWindow(cfg, live_session=LiveSessionState.from_config(cfg, requested=True))
+    proposal = {
+        "proposal_id": "proposal_a",
+        "scan_summary": {"approved": 3, "deferred": 0, "unsupported": 0},
+        "approved_candidates": [{"filename": "a.pdf"}, {"filename": "b.pdf"}, {"filename": "c.pdf"}],
+    }
+    w._proposal_result = runner_bridge.ProposalResult(
+        proposal=proposal,
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.md",
+    )
+    w._review.load(proposal, md_path=None)
+    w._review._live_pilot.setChecked(True)
+    events = []
+
+    @dataclass
+    class FakePreflight:
+        passed: bool = True
+        proposal_id: str = "proposal_a"
+        approved_count: int = 3
+        expected_count_after: int = 352
+        expected_returned_id_count: int = 3
+        checks: list = None
+
+        def to_dict(self):
+            return {"passed": self.passed}
+
+    class FakeDialog:
+        def __init__(self, **kwargs):
+            events.append(("dialog", kwargs["gate_mode"], kwargs["expected_returned_id_count"]))
+
+        def exec(self):
+            return QDialog.Accepted
+
+        def approval_record(self):
+            from eagle_intake_shelf.live_gate import ApprovalRecord
+            return ApprovalRecord.from_typed_phrase("proposal_a", "ENABLE LIVE IMPORT FOR proposal_a")
+
+    def fake_preflight(*args, **kwargs):
+        events.append((
+            "preflight",
+            kwargs["gate_mode"],
+            kwargs["pilot_enabled"],
+            kwargs["pilot_proposal_id"],
+        ))
+        return FakePreflight(checks=[])
+
+    def fake_apply(**kwargs):
+        events.append(("apply", kwargs["gate_proof"].gate_mode, kwargs["gate_proof"].approved_count))
+        return runner_bridge.ApplyResultView(
+            aborted=False,
+            abort_reason=None,
+            mode="APPLY",
+            imported_count=3,
+            deferred_count=0,
+            errors=[],
+            raw={},
+            audit_log_path=None,
+        )
+
+    monkeypatch.setattr(runner_bridge, "get_current_item_count", lambda runner_dir: 349)
+    monkeypatch.setattr(runner_bridge, "run_live_preflight", fake_preflight)
+    monkeypatch.setattr(runner_bridge, "apply", fake_apply)
+    monkeypatch.setattr(main_window, "LiveApprovalDialog", FakeDialog)
+    monkeypatch.setattr(w, "_run_worker", lambda fn, on_success: on_success(fn()))
+
+    w._on_approve()
+
+    assert events == [
+        ("preflight", LiveGateMode.PILOT, True, "proposal_a"),
+        ("dialog", LiveGateMode.PILOT, 3),
+        ("apply", LiveGateMode.PILOT, 3),
+    ]
+
+
 def test_live_preflight_failure_writes_gate_audit(monkeypatch, store, tmp_path):
     from dataclasses import dataclass
     from eagle_intake_shelf import main_window, runner_bridge

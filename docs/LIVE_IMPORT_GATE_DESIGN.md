@@ -418,3 +418,49 @@ The future implementation should be small and explicit:
 - Do not enable folder assignment until folder IDs are explicit and audited.
 
 Approval of this design document is not approval to implement live import.
+
+## 14. Live Gate v2 Small-batch Pilot
+
+Live Gate v2 adds one narrow pilot path beside the existing smoke gate. It is not a
+generic production import mode.
+
+Smoke gate behavior remains unchanged:
+
+- Gate mode is `smoke`.
+- The proposal must have exactly one approved candidate.
+- The smoke source/manifest/hash checks continue to require the approved smoke-source
+  provenance rules.
+
+Pilot gate behavior is exact-scope:
+
+- Gate mode is `pilot`.
+- `live_writes_enabled` must be true.
+- `live_pilot_enabled` must be true.
+- `live_pilot_proposal_id` must exactly match the active proposal ID.
+- The proposal must have exactly three approved candidates.
+- Expected post-apply count is derived as
+  `expected_count + approved_count`; it is not hardcoded.
+- For the current pilot proposal, the expected count transition is `349 -> 352`.
+- Each staged candidate must map through the intake manifest to a safe `B:\AI` source
+  path, and source/staged/proposal SHA-256 values must match.
+- Folder assignment remains disabled unless explicit resolved `folder_ids` are present
+  and audited.
+
+Pilot approval still requires the exact proposal-bound phrase:
+
+```text
+ENABLE LIVE IMPORT FOR <proposal_id>
+```
+
+Pilot audits must distinguish `gate_mode: pilot` from `gate_mode: smoke`, record the
+pilot config opt-in and proposal ID match, record expected returned item ID count, and
+preserve the no-rollback/no-cleanup posture.
+
+Live Gate v2 non-goals:
+
+- No production import mode.
+- No broad small-batch import mode.
+- No automatic config reset workflow.
+- No folder-name-to-folder-ID inference.
+- No destructive tools or automatic rollback.
+- No direct `.library` access.

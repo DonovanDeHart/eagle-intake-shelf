@@ -22,6 +22,8 @@ DEFAULTS = {
     "expected_count": 346,
     "folder_recurse_depth": 1,
     "live_writes_enabled": False,
+    "live_pilot_enabled": False,
+    "live_pilot_proposal_id": "",
     # UX / settings
     "theme": "Solid Modern",
     "run_at_startup": False,
@@ -41,6 +43,8 @@ class ShelfConfig:
     expected_count: int = DEFAULTS["expected_count"]
     folder_recurse_depth: int = DEFAULTS["folder_recurse_depth"]
     live_writes_enabled: bool = DEFAULTS["live_writes_enabled"]
+    live_pilot_enabled: bool = DEFAULTS["live_pilot_enabled"]
+    live_pilot_proposal_id: str = DEFAULTS["live_pilot_proposal_id"]
     theme: str = DEFAULTS["theme"]
     run_at_startup: bool = DEFAULTS["run_at_startup"]
     close_when_empty: bool = DEFAULTS["close_when_empty"]
