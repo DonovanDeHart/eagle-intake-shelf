@@ -54,6 +54,21 @@ def test_item_add_tags_non_json_mcp_content_raises_eagle_api_error(monkeypatch):
         client.item_add_tags("ITEM1", ["status:needs-review"])
 
 
+def test_item_add_tags_json_string_mcp_content_raises_eagle_api_error(monkeypatch):
+    eagle_client = _load_eagle_client()
+
+    def fake_urlopen(req, timeout):
+        return _FakeResponse(_sse({
+            "content": [{"type": "text", "text": json.dumps("Added tags to 1 item")}],
+        }))
+
+    monkeypatch.setattr(eagle_client.urllib.request, "urlopen", fake_urlopen)
+
+    client = eagle_client.EagleClient(timeout=1)
+    with pytest.raises(eagle_client.EagleAPIError, match="expected JSON object"):
+        client.item_add_tags("ITEM1", ["status:needs-review"])
+
+
 def test_item_add_tags_unexpected_mcp_response_shape_raises_eagle_api_error(monkeypatch):
     eagle_client = _load_eagle_client()
 

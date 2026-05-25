@@ -323,6 +323,78 @@ def test_live_apply_readiness_resolves_then_tag_apply_succeeds(monkeypatch, tmp_
     assert result.errors == []
 
 
+def test_live_apply_accepts_item_add_string_id_and_writes_apply_audit(monkeypatch, tmp_path):
+    import json
+
+    runner_dir = Path(__file__).resolve().parents[2] / "EagleImportRunner"
+    if str(runner_dir) not in sys.path:
+        sys.path.insert(0, str(runner_dir))
+
+    import apply_runner
+
+    source = tmp_path / "smoke.png"
+    source.write_bytes(b"smoke")
+    proposal_path = tmp_path / "proposal_a.json"
+    proposal_path.write_text(json.dumps({
+        "proposal_id": "proposal_a",
+        "status": "PROPOSED",
+        "approved_candidates": [{
+            "filename": "smoke.png",
+            "path": str(source),
+            "proposed_tags": ["status:needs-review"],
+        }],
+    }), encoding="utf-8")
+
+    class FakeClient:
+        def __init__(self):
+            self.item_add_calls = 0
+            self.tag_calls = 0
+            self.count_reads = 0
+
+        def get_item_count(self):
+            self.count_reads += 1
+            return 346 if self.count_reads == 1 else 347
+
+        def item_add(self, **kwargs):
+            self.item_add_calls += 1
+            return {"status": "success", "data": "ITEM1"}
+
+        def get_item(self, item_id):
+            return {"id": item_id, "tags": []}
+
+        def item_add_tags(self, item_id, tags):
+            self.tag_calls += 1
+            return {"success": True}
+
+    fake_client = FakeClient()
+    monkeypatch.setattr(apply_runner, "LOGS_DIR", str(tmp_path))
+    monkeypatch.setattr(apply_runner, "EagleClient", lambda: fake_client)
+    monkeypatch.setattr(apply_runner, "ITEM_READINESS_SLEEP_SECONDS", 0)
+
+    result = apply_runner.apply_proposal(
+        proposal_path=str(proposal_path),
+        expected_count=346,
+        apply=True,
+    )
+
+    assert result.aborted is False
+    assert fake_client.item_add_calls == 1
+    assert fake_client.tag_calls == 1
+    assert result.imported == [{"filename": "smoke.png", "item_id": "ITEM1", "status": "success"}]
+    assert result.tagged == [{
+        "item_id": "ITEM1",
+        "tags": ["status:needs-review"],
+        "status": "success",
+    }]
+
+    audits = list(tmp_path.glob("proposal_a_apply_audit_*.json"))
+    assert len(audits) == 1
+    audit = json.loads(audits[0].read_text(encoding="utf-8"))
+    assert audit["mode"] == "APPLY"
+    assert audit["imported_items"][0]["item_id"] == "ITEM1"
+    assert audit["tag_operations"][0]["status"] == "success"
+
+
 def test_hypothetical_metadata_retry_uses_preserved_item_id_without_reimport():
     """Safety model only: metadata retry must not call item_add again."""
 

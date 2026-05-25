@@ -484,7 +484,10 @@ def apply(
 
     audit_log_path = _resolve_audit_log_path(r, proposal_id)
 
-    imported = [i for i in raw.get("imported", []) if i.get("status") in ("success", "dry-run")]
+    imported = [
+        i for i in raw.get("imported", [])
+        if isinstance(i, dict) and i.get("status") in ("success", "dry-run")
+    ]
     return ApplyResultView(
         aborted=bool(raw.get("aborted")),
         abort_reason=raw.get("abort_reason"),

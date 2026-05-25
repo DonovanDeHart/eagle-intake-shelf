@@ -127,6 +127,57 @@ def test_apply_live_valid_smoke_proof_passes_apply_true_to_runner(monkeypatch):
     assert view.imported_count == 1
 
 
+def test_apply_ignores_malformed_import_entries_without_attribute_error(monkeypatch):
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveSessionState
+
+    class Result:
+        def to_dict(self):
+            return {
+                "imported": ["ITEM1"],
+                "tagged": [],
+                "foldered": [],
+                "errors": [{"operation": "tag_apply", "message": "structured"}],
+                "aborted": True,
+                "abort_reason": "structured failure",
+            }
+
+    class ApplyRunner:
+        @staticmethod
+        def apply_proposal(**kwargs):
+            return Result()
+
+    class Config:
+        LOGS_DIR = "B:/AI/Staging/Eagle_Logs"
+
+    proof = GateProof(
+        proposal_id="proposal_a",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        live_session=LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True),
+        approval=ApprovalRecord.from_typed_phrase("proposal_a", "ENABLE LIVE IMPORT FOR proposal_a"),
+        preflight_passed=True,
+        smoke_test=True,
+    )
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: {
+        "apply_runner": ApplyRunner,
+        "config": Config,
+    })
+    monkeypatch.setattr(runner_bridge, "_resolve_audit_log_path", lambda runner, proposal_id: None)
+
+    view = runner_bridge.apply(
+        proposal_json_path=proof.proposal_json_path,
+        expected_count=346,
+        runner_dir="fake",
+        live=True,
+        gate_proof=proof,
+    )
+
+    assert view.aborted is True
+    assert view.imported_count == 0
+    assert view.abort_reason == "structured failure"
+    assert view.errors == [{"operation": "tag_apply", "message": "structured"}]
+
+
 def test_apply_default_is_dry_run_signature():
     """apply() defaults to live=False (dry-run) — verified via signature default."""
     import inspect
