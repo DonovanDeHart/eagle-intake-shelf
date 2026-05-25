@@ -74,8 +74,10 @@ until explicit approval is given for that exact next action.
 10. With separate explicit approval, enable persistent live opt-in through the
    approved audited path for that future run.
 11. Stop before live session launch.
-12. With separate explicit approval, launch exactly one Eagle Intake Shelf process for that single
-    live session.
+12. With separate explicit approval, launch exactly one supervised live smoke session with:
+    `B:\AI\Tools\EagleIntakeShelf\scripts\run_live_shelf.ps1`
+    The script must report a launcher PID and a single runtime PID. It must not
+    modify `live_writes_enabled`.
 13. Add only the one disposable PNG from the `live_smoke_001` folder to the Shelf.
 14. Create a proposal and verify it has exactly one approved candidate.
 15. Confirm the proposal screen button says `Approve & Import`.
@@ -104,6 +106,8 @@ until explicit approval is given for that exact next action.
 - Stop before live session launch: normal launchers must remain dry-run only.
 - Stop if an existing Eagle Intake Shelf instance is still running; a second
   `--live-session` launch will not activate live mode in the existing window.
+- Stop if the supervised live launcher reports an unrelated Shelf process or cannot
+  identify exactly one runtime process in its launch group.
 - Stop if the proposal screen says `Validate Dry Run`; only `Approve & Import` indicates
   an effective live session.
 - Stop before typed approval: approval must be proposal-bound and entered only by

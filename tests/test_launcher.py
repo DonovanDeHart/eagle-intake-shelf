@@ -74,3 +74,25 @@ def test_startup_launcher_never_enables_live_session(monkeypatch, tmp_path):
     text = launcher.read_text(encoding="utf-8")
     assert "-m eagle_intake_shelf" in text
     assert "--live-session" not in text
+
+
+def test_supervised_live_launcher_uses_console_python_and_does_not_enable_config():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "run_live_shelf.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert "--live-session" in text
+    assert "$env:PYTHONPATH" in text
+    assert ".venv\\Scripts\\python.exe" in text
+    assert "pythonw.exe" not in text
+    assert "live_writes_enabled" not in text
+    assert "shelf_config.json" not in text
+
+
+def test_supervised_live_launcher_refuses_existing_shelf_processes():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "run_live_shelf.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert "Existing Eagle Intake Shelf process" in text
+    assert "Get-CimInstance Win32_Process" in text
+    assert "ParentProcessId" in text
+    assert "Runtime PID" in text

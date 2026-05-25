@@ -13,8 +13,8 @@ by itself.
   enablement.
 - No Eagle Intake Shelf process is running.
 - Persistent live opt-in has been enabled by an explicit audited enablement path.
-- Exactly one Eagle Intake Shelf process is launched with the runtime/session live flag
-  for this session only.
+- Exactly one supervised live smoke launch group is started with
+  `B:\AI\Tools\EagleIntakeShelf\scripts\run_live_shelf.ps1`.
 - Normal launchers and Settings remain unable to enable live import.
 - Eagle is running with the official Web API enabled.
 - The MCP backend is reachable if tags or folder writes are required.
@@ -37,8 +37,15 @@ Do not use an active production batch item. Do not use files under
 2. Close every existing Eagle Intake Shelf window and tray instance.
 3. Verify no Eagle Intake Shelf process is running.
 4. Enable persistent live opt-in for this supervised run.
-5. Launch exactly one Eagle Intake Shelf process with the explicit live-session runtime
-   flag.
+5. Launch exactly one supervised live smoke session with:
+
+```powershell
+& 'B:\AI\Tools\EagleIntakeShelf\scripts\run_live_shelf.ps1'
+```
+
+   The script sets `PYTHONPATH`, uses the project venv `python.exe`, refuses to
+   start if any existing Shelf process is present, passes `--live-session`, and
+   prints the launcher/runtime PIDs. It does not modify `live_writes_enabled`.
 6. Drop the single staged test file onto the Shelf.
 7. Create a proposal.
 8. Review the proposal Markdown and confirm it has exactly one approved candidate.
