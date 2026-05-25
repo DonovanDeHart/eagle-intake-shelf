@@ -96,3 +96,39 @@ def test_supervised_live_launcher_refuses_existing_shelf_processes():
     assert "Get-CimInstance Win32_Process" in text
     assert "ParentProcessId" in text
     assert "Runtime PID" in text
+
+
+def test_refresh_expected_count_script_is_explicit_read_only_maintenance():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "refresh_expected_count.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert "live_writes_enabled" in text
+    assert "Live writes are enabled; refusing to refresh expected_count." in text
+    assert "get_item_count" in text
+    assert "expected_count" in text
+    assert "No Eagle writes, imports, destructive actions, or UI automation occurred." in text
+    assert "No .library access occurred." in text
+    assert "B:\\AI\\Staging\\Eagle_Logs" in text
+    assert "--live-session" not in text
+    assert "item_add" not in text
+    assert "item_add_tags" not in text
+    assert "addFromPath" not in text
+    assert "folder_create" not in text
+    assert "B:\\Eagle" not in text
+
+
+def test_refresh_expected_count_script_invokes_read_only_count_path():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "refresh_expected_count.ps1"
+    text = script.read_text(encoding="utf-8")
+
+    assert ".venv\\Scripts\\python.exe" in text
+    assert "from eagle_client import EagleClient; print(EagleClient().get_item_count())" in text
+    assert "Official Eagle Web API read-only item list count via EagleClient.get_item_count()" in text
+    assert "expectedCountPattern" in text
+    assert "WriteAllText" in text
+    assert "ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $configPath.Path" not in text
+    assert "previous_expected_count" in text
+    assert "observed_current_eagle_item_count" in text
+    assert "new_expected_count" in text
+    assert "readonly_statement" in text
+    assert "library_access_statement" in text

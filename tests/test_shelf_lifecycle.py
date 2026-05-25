@@ -13,9 +13,19 @@ def _qt_app():
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
+    from eagle_intake_shelf import config
     from eagle_intake_shelf import saved_shelves
+    temp_config_dir = tmp_path / "config"
+    temp_config_dir.mkdir()
+    monkeypatch.setattr(config, "_CONFIG_DIR", temp_config_dir)
     monkeypatch.setattr(saved_shelves, "_STORE_DIR", Path(tmp_path / "shelves"))
     return tmp_path
+
+
+def test_lifecycle_tests_redirect_config_writes_to_temp_path(store):
+    from eagle_intake_shelf import config
+
+    assert config._CONFIG_DIR == store / "config"
 
 
 def _window(store, tmp_path):
