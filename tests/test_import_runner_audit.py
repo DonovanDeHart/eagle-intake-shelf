@@ -37,6 +37,54 @@ def test_apply_runner_audit_merges_gate_metadata(monkeypatch, tmp_path):
     assert audit["expected_item_count_after"] == 347
 
 
+def test_preflight_failure_result_includes_failed_check_detail(monkeypatch, tmp_path):
+    import json
+
+    runner_dir = Path(__file__).resolve().parents[2] / "EagleImportRunner"
+    if str(runner_dir) not in sys.path:
+        sys.path.insert(0, str(runner_dir))
+
+    import apply_runner
+
+    source = tmp_path / "pilot.pdf"
+    source.write_bytes(b"%PDF-1.4 smoke")
+    proposal_path = tmp_path / "proposal_a.json"
+    proposal_path.write_text(json.dumps({
+        "proposal_id": "proposal_a",
+        "status": "PROPOSED",
+        "approved_candidates": [{
+            "filename": "pilot.pdf",
+            "path": str(source),
+            "proposed_tags": ["status:needs-review", "format:pdf"],
+        }],
+    }), encoding="utf-8")
+
+    class FakeClient:
+        def get_item_count(self):
+            return 349
+
+    monkeypatch.setattr(apply_runner, "EagleClient", lambda: FakeClient())
+
+    result = apply_runner.apply_proposal(
+        proposal_path=str(proposal_path),
+        expected_count=346,
+        apply=False,
+    )
+
+    assert result.aborted is True
+    assert "item_count" in result.abort_reason
+    assert "expected=346" in result.abort_reason
+    assert "actual=349" in result.abort_reason
+    assert result.errors == [{
+        "step": "preflight:item_count",
+        "operation": "preflight",
+        "check": "item_count",
+        "expected": 346,
+        "actual": 349,
+        "detail": "Count mismatch: expected 346, got 349",
+    }]
+
+
 def test_live_apply_writes_apply_audit_when_tag_apply_raises_non_eagle_error(monkeypatch, tmp_path):
     import json
 
