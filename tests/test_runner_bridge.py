@@ -334,6 +334,14 @@ def _smoke_candidate(tmp_path, *, proposal_id="proposal_a", source_bytes=b"smoke
     }
 
 
+def test_get_current_item_count_uses_live_read_client(monkeypatch, tmp_path):
+    client = _FakeClient(count=347)
+    runner = _fake_runner(tmp_path, client)
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    assert runner_bridge.get_current_item_count("fake") == 347
+
+
 def test_live_preflight_passes_one_item_smoke_and_checks_web_and_mcp(monkeypatch, tmp_path):
     client = _FakeClient(count=346)
     runner = _fake_runner(tmp_path, client)

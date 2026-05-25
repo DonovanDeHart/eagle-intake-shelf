@@ -128,7 +128,7 @@ def test_live_approve_runs_preflight_before_apply(monkeypatch, store, tmp_path):
         passed: bool = True
         proposal_id: str = "proposal_a"
         approved_count: int = 1
-        expected_count_after: int = 347
+        expected_count_after: int = 348
         checks: list = None
 
         def to_dict(self):
@@ -136,7 +136,12 @@ def test_live_approve_runs_preflight_before_apply(monkeypatch, store, tmp_path):
 
     class FakeDialog:
         def __init__(self, **kwargs):
-            events.append(("dialog", kwargs["proposal_id"]))
+            events.append((
+                "dialog",
+                kwargs["proposal_id"],
+                kwargs["expected_count_before"],
+                kwargs["expected_count_after"],
+            ))
 
         def exec(self):
             return QDialog.Accepted
@@ -147,11 +152,11 @@ def test_live_approve_runs_preflight_before_apply(monkeypatch, store, tmp_path):
                 "proposal_a", "ENABLE LIVE IMPORT FOR proposal_a")
 
     def fake_preflight(*args, **kwargs):
-        events.append(("preflight", args[0]))
+        events.append(("preflight", args[0], args[1]))
         return FakePreflight(checks=[])
 
     def fake_apply(**kwargs):
-        events.append(("apply", kwargs["live"], kwargs["gate_proof"].valid))
+        events.append(("apply", kwargs["live"], kwargs["gate_proof"].valid, kwargs["expected_count"]))
         return runner_bridge.ApplyResultView(
             aborted=False,
             abort_reason=None,
@@ -163,6 +168,7 @@ def test_live_approve_runs_preflight_before_apply(monkeypatch, store, tmp_path):
             audit_log_path=None,
         )
 
+    monkeypatch.setattr(runner_bridge, "get_current_item_count", lambda runner_dir: 347)
     monkeypatch.setattr(runner_bridge, "run_live_preflight", fake_preflight)
     monkeypatch.setattr(runner_bridge, "apply", fake_apply)
     monkeypatch.setattr(main_window, "LiveApprovalDialog", FakeDialog)
@@ -171,9 +177,9 @@ def test_live_approve_runs_preflight_before_apply(monkeypatch, store, tmp_path):
     w._on_approve()
 
     assert events == [
-        ("preflight", "B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json"),
-        ("dialog", "proposal_a"),
-        ("apply", True, True),
+        ("preflight", "B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json", 347),
+        ("dialog", "proposal_a", 347, 348),
+        ("apply", True, True, 347),
     ]
 
 
@@ -204,11 +210,14 @@ def test_live_preflight_failure_writes_gate_audit(monkeypatch, store, tmp_path):
         def to_dict(self):
             return {"passed": self.passed, "checks": self.checks}
 
+    monkeypatch.setattr(runner_bridge, "get_current_item_count", lambda runner_dir: 347)
     monkeypatch.setattr(
         runner_bridge,
         "run_live_preflight",
-        lambda *args, **kwargs: FailedPreflight(
-            checks=[{"name": "web api backend", "status": "FAIL", "detail": "down"}]
+        lambda *args, **kwargs: (
+            events.append(("preflight_baseline", args[1])) or FailedPreflight(
+                checks=[{"name": "item_count", "status": "FAIL", "detail": "expected=347, actual=348"}]
+            )
         ),
     )
     monkeypatch.setattr(
@@ -220,4 +229,7 @@ def test_live_preflight_failure_writes_gate_audit(monkeypatch, store, tmp_path):
 
     w._on_approve()
 
-    assert events == [("audit", "Live preflight failed.")]
+    assert events == [
+        ("preflight_baseline", 347),
+        ("audit", "Live preflight failed."),
+    ]

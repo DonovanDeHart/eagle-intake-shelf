@@ -119,6 +119,13 @@ def check_baseline(expected_count: int, runner_dir: str) -> BaselineResult:
                           summary=result.summary())
 
 
+def get_current_item_count(runner_dir: str) -> int:
+    """Read-only: fetch the current live Eagle item count for a fresh baseline."""
+    r = _load_runner(runner_dir)
+    client = r["eagle_client"].EagleClient()
+    return client.get_item_count()
+
+
 def run_live_preflight(
     proposal_json_path: str,
     expected_count: int,

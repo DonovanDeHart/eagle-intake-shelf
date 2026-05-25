@@ -319,9 +319,10 @@ class MainWindow(QWidget):
     def _on_live_approve(self) -> None:
         """Run the pre-approval live gate for a one-item smoke test."""
         assert self._proposal_result is not None
+        expected_count_before = runner_bridge.get_current_item_count(self.config.runner_dir)
         preflight = runner_bridge.run_live_preflight(
             self._proposal_result.proposal_json_path,
-            self.config.expected_count,
+            expected_count_before,
             self.config.runner_dir,
         )
         if not preflight.passed:
@@ -368,8 +369,8 @@ class MainWindow(QWidget):
             approved_count=preflight.approved_count,
             deferred_count=scan.get("deferred", 0),
             unsupported_count=scan.get("unsupported", 0),
-            expected_count_before=self.config.expected_count,
-            expected_count_after=preflight.expected_count_after or self.config.expected_count,
+            expected_count_before=expected_count_before,
+            expected_count_after=preflight.expected_count_after or expected_count_before,
             audit_destination=os.path.join(
                 os.path.dirname(self.config.inbox_root.rstrip("/\\")), "Eagle_Logs"
             ),
@@ -391,7 +392,7 @@ class MainWindow(QWidget):
         def job():
             return runner_bridge.apply(
                 proposal_json_path=self._proposal_result.proposal_json_path,
-                expected_count=self.config.expected_count,
+                expected_count=expected_count_before,
                 runner_dir=self.config.runner_dir,
                 live=True,
                 gate_proof=proof,
