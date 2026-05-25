@@ -68,28 +68,33 @@ until explicit approval is given for that exact next action.
 5. Confirm Eagle is running and the official required backend surfaces are
    available by read-only checks only.
 6. Confirm `live_writes_enabled` is still `false` before any opt-in.
-7. Stop before persistent config opt-in.
-8. With separate explicit approval, enable persistent live opt-in through the
+7. Close every existing Eagle Intake Shelf window and tray instance.
+8. Verify no Eagle Intake Shelf process is running.
+9. Stop before persistent config opt-in.
+10. With separate explicit approval, enable persistent live opt-in through the
    approved audited path for that future run.
-9. Stop before live session launch.
-10. With separate explicit approval, launch Eagle Intake Shelf for that single
+11. Stop before live session launch.
+12. With separate explicit approval, launch exactly one Eagle Intake Shelf process for that single
     live session.
-11. Add only the one disposable PNG from the `live_smoke_001` folder to the Shelf.
-12. Create a proposal and verify it has exactly one approved candidate.
-13. Run dry-run validation first and verify it passes.
-14. Start the live smoke-test approval flow.
-15. Confirm live preflight passes before approval, including backend availability,
+13. Add only the one disposable PNG from the `live_smoke_001` folder to the Shelf.
+14. Create a proposal and verify it has exactly one approved candidate.
+15. Confirm the proposal screen button says `Approve & Import`.
+16. If the button says `Validate Dry Run`, stop immediately and restore
+    `live_writes_enabled=false`; the effective live session is not active.
+17. Run dry-run validation first and verify it passes.
+18. Start the live smoke-test approval flow.
+19. Confirm live preflight passes before approval, including backend availability,
     proposal status, expected count, the active manifest source under
     `B:\AI\Staging\Eagle_Test_Batches`, any Shelf-staged candidate copy under
     `B:\AI\Staging\Eagle_Inbox` hash-matching that source, and exactly one approved
     candidate.
-16. Stop before typed approval.
-17. With separate explicit approval, enter only the proposal-bound approval phrase
+20. Stop before typed approval.
+21. With separate explicit approval, enter only the proposal-bound approval phrase
     shown by the app for the active proposal. Do not reuse approval text from any
     other proposal.
-18. Stop before import.
-19. With separate explicit approval, execute the single-item live smoke test.
-20. Verify one returned item ID, one item-count delta, read-only resolution of the
+22. Stop before import.
+23. With separate explicit approval, execute the single-item live smoke test.
+24. Verify one returned item ID, one item-count delta, read-only resolution of the
     returned item ID, and the expected audit log.
 
 ## Mandatory Stop Points
@@ -97,6 +102,10 @@ until explicit approval is given for that exact next action.
 - Stop before config opt-in: persistent live enablement requires separate explicit
   approval and an audited enablement path.
 - Stop before live session launch: normal launchers must remain dry-run only.
+- Stop if an existing Eagle Intake Shelf instance is still running; a second
+  `--live-session` launch will not activate live mode in the existing window.
+- Stop if the proposal screen says `Validate Dry Run`; only `Approve & Import` indicates
+  an effective live session.
 - Stop before typed approval: approval must be proposal-bound and entered only by
   the operator after preflight passes.
 - Stop before import: execution of the single live smoke test requires separate

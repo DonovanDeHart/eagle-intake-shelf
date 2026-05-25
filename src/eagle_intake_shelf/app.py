@@ -26,12 +26,17 @@ class _HotkeyBridge(QObject):
 
 
 def run() -> int:
+    live_requested, qt_argv = parse_live_session_flag(sys.argv)
     instance_guard = SingleInstanceGuard()
     if not instance_guard.acquire():
+        if live_requested:
+            log.info(
+                "Another Eagle Intake Shelf instance is already running; --live-session was not applied."
+            )
+            return 0
         log.info("Another Eagle Intake Shelf instance is already running; exiting.")
         return 0
 
-    live_requested, qt_argv = parse_live_session_flag(sys.argv)
     app = QApplication(qt_argv)
     tray = None
     try:
