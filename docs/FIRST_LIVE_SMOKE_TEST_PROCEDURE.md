@@ -41,7 +41,11 @@ Do not use an active production batch item. Do not use files under
    - MCP reachable when tags/folders require MCP.
    - Proposal status is `PROPOSED`.
    - Expected live item count matches.
-   - Candidate file is under `B:\AI\Staging\Eagle_Test_Batches`.
+   - The operator-selected source or intake manifest source is under
+     `B:\AI\Staging\Eagle_Test_Batches`.
+   - If the proposal candidate is the Shelf-staged copy under
+     `B:\AI\Staging\Eagle_Inbox\<proposal_id>\files\`, it is tied to the active
+     proposal manifest and hash-matches the original smoke source.
    - Candidate count is exactly one.
 9. In the approval modal, type exactly:
 

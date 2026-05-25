@@ -273,6 +273,11 @@ def _fake_runner(tmp_path, client):
         TOOLS_DIR = str(tmp_path / "AI" / "Tools" / "EagleImportRunner")
         TEST_BATCHES_DIR = str(tmp_path / "AI" / "Staging" / "Eagle_Test_Batches")
 
+        @staticmethod
+        def assert_safe_path(path):
+            if ".library" in str(path).lower():
+                raise ValueError(f"Unsafe .library path: {path}")
+
     class Taxonomy:
         @staticmethod
         def validate_item_tags(tags):
@@ -292,6 +297,40 @@ def _fake_runner(tmp_path, client):
         "config": Config,
         "eagle_client": type("EagleClientModule", (), {"EagleClient": ClientFactory()}),
         "taxonomy_validator": Taxonomy,
+    }
+
+
+def _write_manifest(tmp_path, proposal_id, *, source, dest):
+    import json
+    manifest_path = tmp_path / "AI" / "Staging" / "Eagle_Inbox" / proposal_id / "intake_manifest.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "intake_id": proposal_id,
+        "files": [{
+            "source": str(source).replace("\\", "/"),
+            "dest": str(dest).replace("\\", "/"),
+            "filename": dest.name,
+            "size_bytes": dest.stat().st_size if dest.exists() else 0,
+        }],
+    }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest_path
+
+
+def _smoke_candidate(tmp_path, *, proposal_id="proposal_a", source_bytes=b"smoke", staged_bytes=None):
+    import hashlib
+    source = tmp_path / "AI" / "Staging" / "Eagle_Test_Batches" / "live_smoke_001" / "smoke.png"
+    staged = tmp_path / "AI" / "Staging" / "Eagle_Inbox" / proposal_id / "files" / "smoke.png"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    source.write_bytes(source_bytes)
+    staged.write_bytes(source_bytes if staged_bytes is None else staged_bytes)
+    _write_manifest(tmp_path, proposal_id, source=source, dest=staged)
+    return {
+        "filename": "smoke.png",
+        "path": str(staged),
+        "sha256": hashlib.sha256(source_bytes).hexdigest(),
+        "proposed_tags": ["status:needs-review", "project:none"],
     }
 
 
@@ -319,6 +358,110 @@ def test_live_preflight_passes_one_item_smoke_and_checks_web_and_mcp(monkeypatch
     assert result.expected_count_after == 347
     assert client.web_checked is True
     assert client.mcp_checked is True
+
+
+def test_live_preflight_accepts_staged_copy_when_manifest_source_is_smoke_batch_and_hash_matches(monkeypatch, tmp_path):
+    client = _FakeClient(count=346)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "proposal_a"
+    candidate = _smoke_candidate(tmp_path, proposal_id=proposal_id, source_bytes=b"smoke")
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=[candidate])
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(str(proposal_path), 346, "fake")
+
+    assert result.passed is True
+    assert any(check["name"] == "smoke_manifest_source:1" and check["status"] == "PASS"
+               for check in result.checks)
+    assert any(check["name"] == "smoke_hash_match:1" and check["status"] == "PASS"
+               for check in result.checks)
+
+
+def test_live_preflight_rejects_staged_copy_without_test_batches_manifest_source(monkeypatch, tmp_path):
+    client = _FakeClient(count=346)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "proposal_a"
+    staged = tmp_path / "AI" / "Staging" / "Eagle_Inbox" / proposal_id / "files" / "smoke.png"
+    source = tmp_path / "AI" / "Staging" / "Other_Source" / "smoke.png"
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    source.parent.mkdir(parents=True, exist_ok=True)
+    staged.write_bytes(b"smoke")
+    source.write_bytes(b"smoke")
+    _write_manifest(tmp_path, proposal_id, source=source, dest=staged)
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=[{
+        "filename": "smoke.png",
+        "path": str(staged),
+        "sha256": "a" * 64,
+        "proposed_tags": ["status:needs-review"],
+    }])
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(str(proposal_path), 346, "fake")
+
+    assert result.passed is False
+    assert any(check["name"] == "smoke_manifest_source:1" and check["status"] == "FAIL"
+               for check in result.checks)
+
+
+def test_live_preflight_rejects_staged_copy_hash_mismatch(monkeypatch, tmp_path):
+    client = _FakeClient(count=346)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "proposal_a"
+    candidate = _smoke_candidate(
+        tmp_path,
+        proposal_id=proposal_id,
+        source_bytes=b"smoke",
+        staged_bytes=b"changed",
+    )
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=[candidate])
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(str(proposal_path), 346, "fake")
+
+    assert result.passed is False
+    assert any(check["name"] == "smoke_hash_match:1" and check["status"] == "FAIL"
+               for check in result.checks)
+
+
+def test_live_preflight_still_blocks_multiple_smoke_candidates(monkeypatch, tmp_path):
+    client = _FakeClient(count=346)
+    runner = _fake_runner(tmp_path, client)
+    file_a = tmp_path / "AI" / "Staging" / "Eagle_Test_Batches" / "a.png"
+    file_b = tmp_path / "AI" / "Staging" / "Eagle_Test_Batches" / "b.png"
+    file_a.write_bytes(b"a")
+    file_b.write_bytes(b"b")
+    proposal_path = _write_proposal(tmp_path, candidates=[
+        {"filename": "a.png", "path": str(file_a), "sha256": "a" * 64, "proposed_tags": ["status:needs-review"]},
+        {"filename": "b.png", "path": str(file_b), "sha256": "b" * 64, "proposed_tags": ["status:needs-review"]},
+    ])
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(str(proposal_path), 346, "fake")
+
+    assert result.passed is False
+    assert any(check["name"] == "smoke_candidate_count" and check["status"] == "FAIL"
+               for check in result.checks)
+
+
+def test_live_preflight_still_blocks_library_paths(monkeypatch, tmp_path):
+    client = _FakeClient(count=346)
+    runner = _fake_runner(tmp_path, client)
+    library_file = tmp_path / "AI" / "Staging" / "Eagle_Test_Batches" / "bad.library" / "smoke.png"
+    library_file.parent.mkdir(parents=True, exist_ok=True)
+    library_file.write_bytes(b"smoke")
+    proposal_path = _write_proposal(tmp_path, candidates=[{
+        "filename": "smoke.png",
+        "path": str(library_file),
+        "sha256": "a" * 64,
+        "proposed_tags": ["status:needs-review"],
+    }])
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(str(proposal_path), 346, "fake")
+
+    assert result.passed is False
+    assert any(check["name"] == "candidate_safe_path:1" and check["status"] == "FAIL"
+               for check in result.checks)
 
 
 def test_live_preflight_blocks_before_approval_when_web_backend_unavailable(monkeypatch, tmp_path):

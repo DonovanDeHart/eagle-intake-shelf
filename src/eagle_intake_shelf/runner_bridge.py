@@ -20,6 +20,7 @@ UI never passes in v1.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import sys
 import threading
@@ -190,6 +191,8 @@ def run_live_preflight(
             result.add("mcp_backend", "FAIL", str(e))
 
     test_batches_dir = os.path.normcase(os.path.abspath(getattr(cfg, "TEST_BATCHES_DIR", "")))
+    eagle_inbox_dir = os.path.normcase(os.path.abspath(getattr(cfg, "EAGLE_INBOX", "")))
+    manifest_entries = _load_intake_manifest_entries(cfg, proposal_id)
     validator = r.get("taxonomy_validator")
     for idx, candidate in enumerate(candidates, 1):
         path = candidate.get("path", "")
@@ -205,16 +208,18 @@ def run_live_preflight(
         else:
             result.add(f"candidate_file_exists:{idx}", "FAIL", path)
 
-        abs_candidate = os.path.normcase(os.path.abspath(path))
-        in_test_batches = bool(test_batches_dir and abs_candidate.startswith(test_batches_dir + os.sep))
-        result.add(
-            f"smoke_test_path:{idx}",
-            "PASS" if in_test_batches else "FAIL",
-            path,
-        )
-
         sha = candidate.get("sha256")
         result.add(f"candidate_sha256:{idx}", "PASS" if bool(sha) else "FAIL", str(sha or "missing"))
+        _check_smoke_source_path(
+            result=result,
+            idx=idx,
+            candidate_path=path,
+            candidate_sha256=sha,
+            manifest_entries=manifest_entries,
+            test_batches_dir=test_batches_dir,
+            eagle_inbox_dir=eagle_inbox_dir,
+            cfg=cfg,
+        )
 
         tags = list(candidate.get("proposed_tags") or [])
         if validator:
@@ -233,6 +238,104 @@ def run_live_preflight(
         )
 
     return result
+
+
+def _load_intake_manifest_entries(cfg, proposal_id: Optional[str]) -> list[dict]:
+    if not proposal_id:
+        return []
+    manifest_path = os.path.join(getattr(cfg, "EAGLE_INBOX", ""), proposal_id, "intake_manifest.json")
+    try:
+        if hasattr(cfg, "assert_safe_path"):
+            cfg.assert_safe_path(manifest_path)
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return []
+    return list(manifest.get("files") or [])
+
+
+def _check_smoke_source_path(
+    *,
+    result: LivePreflightResult,
+    idx: int,
+    candidate_path: str,
+    candidate_sha256: Optional[str],
+    manifest_entries: list[dict],
+    test_batches_dir: str,
+    eagle_inbox_dir: str,
+    cfg,
+) -> None:
+    abs_candidate = os.path.normcase(os.path.abspath(candidate_path))
+    in_test_batches = bool(test_batches_dir and abs_candidate.startswith(test_batches_dir + os.sep))
+    if in_test_batches:
+        result.add(f"smoke_test_path:{idx}", "PASS", candidate_path)
+        return
+
+    in_eagle_inbox = bool(eagle_inbox_dir and abs_candidate.startswith(eagle_inbox_dir + os.sep))
+    if not in_eagle_inbox:
+        result.add(f"smoke_test_path:{idx}", "FAIL", candidate_path)
+        return
+
+    entry = _manifest_entry_for_dest(manifest_entries, candidate_path)
+    if not entry:
+        result.add(f"smoke_manifest_source:{idx}", "FAIL", "No active manifest entry for staged candidate.")
+        result.add(f"smoke_hash_match:{idx}", "FAIL", "No manifest source to hash-match.")
+        return
+
+    source = str(entry.get("source") or "")
+    dest = str(entry.get("dest") or "")
+    try:
+        if hasattr(cfg, "assert_safe_path"):
+            cfg.assert_safe_path(source)
+            cfg.assert_safe_path(dest)
+    except ValueError as e:
+        result.add(f"smoke_manifest_source:{idx}", "FAIL", str(e))
+        return
+
+    abs_source = os.path.normcase(os.path.abspath(source))
+    source_in_test_batches = bool(test_batches_dir and abs_source.startswith(test_batches_dir + os.sep))
+    result.add(
+        f"smoke_manifest_source:{idx}",
+        "PASS" if source_in_test_batches else "FAIL",
+        source,
+    )
+
+    if not source_in_test_batches:
+        result.add(f"smoke_hash_match:{idx}", "FAIL", "Manifest source is outside Test_Batches.")
+        return
+    if not os.path.isfile(source):
+        result.add(f"smoke_hash_match:{idx}", "FAIL", f"Missing manifest source: {source}")
+        return
+    if not os.path.isfile(candidate_path):
+        result.add(f"smoke_hash_match:{idx}", "FAIL", f"Missing staged candidate: {candidate_path}")
+        return
+
+    source_hash = _sha256_file(source)
+    staged_hash = _sha256_file(candidate_path)
+    expected_hash = str(candidate_sha256 or "").lower()
+    hashes_match = bool(expected_hash and source_hash == staged_hash == expected_hash)
+    result.add(
+        f"smoke_hash_match:{idx}",
+        "PASS" if hashes_match else "FAIL",
+        f"source={source_hash}, staged={staged_hash}, proposal={expected_hash or 'missing'}",
+    )
+
+
+def _manifest_entry_for_dest(entries: list[dict], candidate_path: str) -> Optional[dict]:
+    candidate = os.path.normcase(os.path.abspath(candidate_path))
+    for entry in entries:
+        dest = entry.get("dest")
+        if dest and os.path.normcase(os.path.abspath(str(dest))) == candidate:
+            return entry
+    return None
+
+
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def create_proposal(

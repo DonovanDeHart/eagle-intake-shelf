@@ -79,7 +79,9 @@ until explicit approval is given for that exact next action.
 13. Run dry-run validation first and verify it passes.
 14. Start the live smoke-test approval flow.
 15. Confirm live preflight passes before approval, including backend availability,
-    proposal status, expected count, allowed staging path, and exactly one approved
+    proposal status, expected count, the active manifest source under
+    `B:\AI\Staging\Eagle_Test_Batches`, any Shelf-staged candidate copy under
+    `B:\AI\Staging\Eagle_Inbox` hash-matching that source, and exactly one approved
     candidate.
 16. Stop before typed approval.
 17. With separate explicit approval, enter only the proposal-bound approval phrase
