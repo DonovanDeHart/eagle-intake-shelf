@@ -108,3 +108,91 @@ Status: completed.
   resolved `folder_ids`.
 - Destructive action occurred: no
 - `B:\Eagle\*.library` internals touched, inspected, parsed, copied from, or modified: no
+
+## Second Clean Smoke Attempt
+
+Status: failed partial live smoke test. Stop before any retry, cleanup, or
+metadata fix-forward.
+
+- Timestamp: `2026-05-25T09:39:58Z`
+- Proposal ID: `intake_20260525T093803Z`
+- Proposal path:
+  `B:\AI\Staging\Eagle_Metadata_Workbench\intake_20260525T093803Z.json`
+- Approved candidates: 1
+- Source:
+  `B:\AI\Staging\Eagle_Test_Batches\live_smoke_002\disposable_live_smoke_002_input.png`
+- Staged candidate:
+  `B:\AI\Staging\Eagle_Inbox\intake_20260525T093803Z\files\disposable_live_smoke_002_input.png`
+- SHA-256:
+  `707e14405179b280122653021b4535475e82486b51cf1421609bce0c17894930`
+
+### Second Attempt Live Result
+
+- Before count: 347
+- After count: 348
+- Count delta: +1
+- Imported item ID: `MPL0MAYBG486V`
+- Returned/resolved item ID count: 1
+- Read-only item resolution: PASS
+- Official read-only item result:
+  - name: `disposable_live_smoke_002_input`
+  - ext: `png`
+  - size: 12964
+  - tags: `[]`
+  - folders: `[]`
+  - isDeleted: `false`
+
+### Second Attempt Expected Metadata
+
+- Proposed tags:
+  - `status:needs-review`
+  - `project:none`
+  - `format:png`
+  - `type:image`
+  - `source:manual`
+- Proposed folder: `Creative/Creative References`
+
+### Second Attempt Verification Result
+
+Result: FAIL / PARTIAL.
+
+The second smoke imported exactly one item and the item count changed from 347
+to 348. The returned/resolved item ID is `MPL0MAYBG486V`.
+
+The second smoke did not fully pass because:
+
+- The imported item currently has no tags.
+- The imported item currently has no folder assignments.
+- The expected APPLY audit was not written.
+- No final live smoke metadata was observed in an APPLY audit.
+
+No metadata fix-forward was performed. No cleanup, retry, trash move, tag
+removal, or folder change was attempted.
+
+### Second Attempt Audit
+
+- Dry-run audit path:
+  `B:\AI\Staging\Eagle_Logs\intake_20260525T093803Z_audit_20260525.json`
+- Expected APPLY audit path:
+  `B:\AI\Staging\Eagle_Logs\intake_20260525T093803Z_apply_audit_20260525.json`
+- APPLY audit exists: no
+- APPLY audit mode observed: not available
+- APPLY/live smoke metadata observed: no
+
+### Second Attempt Post-Run Safety
+
+- `live_writes_enabled`: restored to `false`
+- Test suite after restore: `89 passed in 0.41s`
+- Production batch run: no
+- Additional imports after the single smoke item: no
+- Destructive tools called: no
+- Move-to-trash called: no
+- UI automation used: no
+- `B:\Eagle\*.library` internals touched, inspected, parsed, copied from, or modified: no
+
+### Second Attempt Stop Condition
+
+Do not retry live smoke, perform cleanup, or perform metadata fix-forward without
+separate explicit approval. Eagle live imports are not transactional, and the
+partial imported item must be handled only through a separately approved recovery
+plan.
