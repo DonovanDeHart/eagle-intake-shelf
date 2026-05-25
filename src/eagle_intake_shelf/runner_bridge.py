@@ -502,10 +502,17 @@ def _resolve_audit_log_path(runner: dict, proposal_id: Optional[str]) -> Optiona
     if not logs_dir or not proposal_id:
         return None
     today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%d")
+    apply_expected = os.path.join(logs_dir, f"{proposal_id}_apply_audit_{today}.json")
+    if os.path.exists(apply_expected):
+        return apply_expected
     expected = os.path.join(logs_dir, f"{proposal_id}_audit_{today}.json")
     if os.path.exists(expected):
         return expected
     try:
+        candidates = [os.path.join(logs_dir, f) for f in os.listdir(logs_dir)
+                      if f.startswith(f"{proposal_id}_apply_audit_") and f.endswith(".json")]
+        if candidates:
+            return max(candidates, key=os.path.getmtime)
         candidates = [os.path.join(logs_dir, f) for f in os.listdir(logs_dir)
                       if f.startswith(f"{proposal_id}_audit_") and f.endswith(".json")]
         if candidates:
