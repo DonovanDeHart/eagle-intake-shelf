@@ -196,3 +196,28 @@ Do not retry live smoke, perform cleanup, or perform metadata fix-forward withou
 separate explicit approval. Eagle live imports are not transactional, and the
 partial imported item must be handled only through a separately approved recovery
 plan.
+
+### Second Attempt Metadata Fix-Forward
+
+Status: completed.
+
+- Timestamp: `2026-05-25T09:57:27Z`
+- Item ID: `MPL0MAYBG486V`
+- Operation: metadata-only additive tag fix-forward via MCP `item_add_tags`
+- Tags applied:
+  - `status:needs-review`
+  - `project:none`
+  - `format:png`
+  - `type:image`
+  - `source:manual`
+- Verification result: PASS
+- Verification method: read-only `item_get` by explicit item ID. `tag_count` and
+  `tag_get` were not used.
+- Audit path:
+  `B:\AI\Staging\Eagle_Logs\intake_20260525T093803Z_metadata_fix_forward_20260525T095727Z.json`
+- Import occurred: no
+- `item_add` called: no
+- Folder assignment attempted: no. The proposal had `proposed_folder` text but no
+  resolved `folder_ids`.
+- Destructive action occurred: no
+- `B:\Eagle\*.library` internals touched, inspected, parsed, copied from, or modified: no
