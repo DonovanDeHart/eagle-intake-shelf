@@ -221,3 +221,71 @@ Status: completed.
   resolved `folder_ids`.
 - Destructive action occurred: no
 - `B:\Eagle\*.library` internals touched, inspected, parsed, copied from, or modified: no
+
+## Third Clean Smoke Attempt
+
+Status: passed clean one-item live smoke test.
+
+- Timestamp: `2026-05-25T10:03:08Z`
+- Proposal ID: `intake_20260525T100308Z`
+- Proposal path:
+  `B:\AI\Staging\Eagle_Metadata_Workbench\intake_20260525T100308Z.json`
+- Approved candidates: 1
+- Source:
+  `B:\AI\Staging\Eagle_Test_Batches\live_smoke_003\disposable_live_smoke_003_input.png`
+- Staged candidate:
+  `B:\AI\Staging\Eagle_Inbox\intake_20260525T100308Z\files\disposable_live_smoke_003_input.png`
+- SHA-256:
+  `c9a207cdec8f62ebc635ffa32ea93f5ef37d336d79d3ad5f9c1d4532825a30b3`
+
+### Third Attempt Live Result
+
+- Before count: 348
+- After count: 349
+- Count delta: +1
+- Imported item ID: `MPL1JAZIKSUSI`
+- Returned/resolved item ID count: 1
+- Read-only item resolution: PASS
+- Expected tags present via read-only `item_get`: PASS
+- Tags observed:
+  - `status:needs-review`
+  - `project:none`
+  - `format:png`
+  - `type:image`
+  - `source:manual`
+
+### Third Attempt Audit
+
+- APPLY audit path:
+  `B:\AI\Staging\Eagle_Logs\intake_20260525T100308Z_apply_audit_20260525.json`
+- APPLY audit exists: yes
+- APPLY audit mode observed: `APPLY`
+- APPLY/live smoke gate metadata observed: yes
+- Write success count: 1
+- Write failure count: 0
+- Aborted: false
+
+### Third Attempt Verification Result
+
+Result: PASS.
+
+The corrected live path completed in one pass:
+
+- `item_add` response parsing succeeded.
+- Item readiness succeeded.
+- Tag application succeeded.
+- APPLY audit was written.
+- Read-only item verification showed all expected tags.
+- No metadata fix-forward was needed.
+
+### Third Attempt Post-Run Safety
+
+- `live_writes_enabled`: restored to `false`
+- Test suite after restore: `92 passed in 0.45s`
+- Production batch run: no
+- Additional imports after the single smoke item: no
+- Metadata fix-forward needed: no
+- Destructive tools called: no
+- Move-to-trash called: no
+- UI automation used: no
+- `B:\Eagle\*.library` internals touched, inspected, parsed, copied from, or modified: no
