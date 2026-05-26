@@ -609,12 +609,42 @@ class MainWindow(QWidget):
         self._proposal_result = None
         self._update_shelf_header()
         self._refresh_shelf()
-        self._set_state("COLLECTED" if self._candidate_paths else "IDLE")
+        if self._shelf_status == "proposed":
+            self._restore_saved_proposal_review(shelf)
+        else:
+            self._set_state("COLLECTED" if self._candidate_paths else "IDLE")
         self.show()
         self.raise_()
         self.activateWindow()
         log.info("Reopened shelf %s (%d items restored)", shelf_id,
                  len(self._candidate_paths))
+
+    def _restore_saved_proposal_review(self, shelf: "saved_shelves.SavedShelf") -> None:
+        """Restore an existing proposed shelf without regenerating its proposal."""
+        if not shelf.proposal_path:
+            self._show_saved_proposal_restore_error(
+                "Saved shelf is proposed but has no proposal_path."
+            )
+            return
+        try:
+            result = runner_bridge.load_existing_proposal(shelf.proposal_path)
+        except Exception as e:
+            log.warning("Could not restore proposal for shelf %s: %s", shelf.shelf_id, e)
+            self._show_saved_proposal_restore_error(str(e))
+            return
+        self._proposal_result = result
+        self._proposal_path = result.proposal_json_path
+        self._review.load(result.proposal, result.proposal_md_path)
+        self._set_state("REVIEW")
+
+    def _show_saved_proposal_restore_error(self, detail: str) -> None:
+        self._proposal_result = None
+        self._status_label.setText(
+            "<b>Saved shelf could not restore existing proposal.</b><br>"
+            f"{detail}"
+        )
+        self._status_back.setText("Back")
+        self._set_state("ERROR")
 
     # -- collapsed / expanded shelf -----------------------------------------
     def toggle_collapsed(self) -> None:

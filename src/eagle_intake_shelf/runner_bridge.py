@@ -30,15 +30,80 @@ from typing import Optional
 
 from .live_gate import GateProof, LiveGateMode, normalize_gate_mode
 from .log import get_logger
+from .paths import assert_safe_path
 
 log = get_logger("runner_bridge")
 
 _import_lock = threading.Lock()
 _runner = {}  # cache of imported runner modules/symbols
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_AI_ROOT = _REPO_ROOT.parents[1]
+_ALLOWED_PROPOSAL_ROOTS = (
+    _AI_ROOT / "Staging" / "Eagle_Metadata_Workbench",
+)
 
 
 class RunnerUnavailableError(RuntimeError):
     """Raised when the Eagle Import Runner cannot be imported."""
+
+
+class ExistingProposalLoadError(RuntimeError):
+    """Raised when a saved shelf cannot restore its exact proposal."""
+
+
+def _is_relative_to(path: Path, root: Path) -> bool:
+    try:
+        path.resolve(strict=False).relative_to(root.resolve(strict=False))
+        return True
+    except ValueError:
+        return False
+
+
+def _has_library_segment(path: Path) -> bool:
+    return any(part.lower().endswith(".library") for part in path.parts)
+
+
+def _assert_existing_proposal_path_allowed(proposal_json_path: str) -> Path:
+    assert_safe_path(proposal_json_path)
+    path = Path(proposal_json_path)
+    if _has_library_segment(path):
+        raise ExistingProposalLoadError(
+            f"Proposal path contains a prohibited .library segment: {proposal_json_path}"
+        )
+    if not any(_is_relative_to(path, root) for root in _ALLOWED_PROPOSAL_ROOTS):
+        roots = ", ".join(str(root) for root in _ALLOWED_PROPOSAL_ROOTS)
+        raise ExistingProposalLoadError(
+            f"Proposal path is outside allowed proposal roots: {proposal_json_path} "
+            f"(allowed: {roots})"
+        )
+    return path
+
+
+def load_existing_proposal(proposal_json_path: str) -> ProposalResult:
+    """Load an already-generated proposal without regenerating or touching Eagle."""
+    path = _assert_existing_proposal_path_allowed(proposal_json_path)
+    if not path.exists():
+        raise ExistingProposalLoadError(f"Proposal JSON does not exist: {proposal_json_path}")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            proposal = json.load(f)
+    except json.JSONDecodeError as e:
+        raise ExistingProposalLoadError(f"Proposal JSON is malformed: {e}") from e
+    except OSError as e:
+        raise ExistingProposalLoadError(f"Proposal JSON could not be read: {e}") from e
+    if not isinstance(proposal, dict):
+        raise ExistingProposalLoadError("Proposal JSON must contain an object.")
+    proposal_id = proposal.get("proposal_id")
+    if not isinstance(proposal_id, str) or not proposal_id.strip():
+        raise ExistingProposalLoadError("Proposal ID is missing.")
+    status = proposal.get("status")
+    if status != "PROPOSED":
+        raise ExistingProposalLoadError(f"Proposal status must be PROPOSED, got {status!r}.")
+    return ProposalResult(
+        proposal=proposal,
+        proposal_json_path=str(path),
+        proposal_md_path=str(path.with_suffix(".md")),
+    )
 
 
 def _load_runner(runner_dir: str) -> dict:

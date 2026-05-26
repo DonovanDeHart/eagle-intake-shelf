@@ -1,4 +1,5 @@
 """MainWindow-level saved-shelf lifecycle: save, restore, close-with-items."""
+import json
 from pathlib import Path
 
 import pytest
@@ -14,10 +15,16 @@ def _qt_app():
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     from eagle_intake_shelf import config
+    from eagle_intake_shelf import runner_bridge
     from eagle_intake_shelf import saved_shelves
     temp_config_dir = tmp_path / "config"
     temp_config_dir.mkdir()
     monkeypatch.setattr(config, "_CONFIG_DIR", temp_config_dir)
+    monkeypatch.setattr(
+        runner_bridge,
+        "_ALLOWED_PROPOSAL_ROOTS",
+        (tmp_path / "Staging" / "Eagle_Metadata_Workbench",),
+    )
     monkeypatch.setattr(saved_shelves, "_STORE_DIR", Path(tmp_path / "shelves"))
     return tmp_path
 
@@ -47,6 +54,42 @@ def _live_window(store, tmp_path):
     return MainWindow(cfg, live_session=LiveSessionState.from_config(cfg, requested=True))
 
 
+def _write_existing_proposal(tmp_path, proposal_id="intake_20260525T101628Z", status="PROPOSED"):
+    workbench = tmp_path / "Staging" / "Eagle_Metadata_Workbench"
+    workbench.mkdir(parents=True, exist_ok=True)
+    proposal_path = workbench / f"{proposal_id}.json"
+    proposal_path.write_text(json.dumps({
+        "proposal_id": proposal_id,
+        "status": status,
+        "scan_summary": {"approved": 3, "deferred": 0, "unsupported": 0},
+        "approved_candidates": [
+            {"filename": "a.pdf", "path": str(tmp_path / "a.pdf")},
+            {"filename": "b.pdf", "path": str(tmp_path / "b.pdf")},
+            {"filename": "c.pdf", "path": str(tmp_path / "c.pdf")},
+        ],
+    }), encoding="utf-8")
+    return proposal_path
+
+
+def _save_proposed_shelf(tmp_path, proposal_path):
+    from eagle_intake_shelf import saved_shelves
+
+    files = []
+    for name in ("a.pdf", "b.pdf", "c.pdf"):
+        p = tmp_path / name
+        p.write_bytes(b"%PDF-1.4 test")
+        files.append(str(p))
+    shelf = saved_shelves.SavedShelf.create(
+        display_name="Pilot PDFs",
+        source_paths=files,
+        instruction="collection:research-pdfs",
+        status="proposed",
+    )
+    shelf.proposal_path = str(proposal_path)
+    saved_shelves.save(shelf)
+    return shelf
+
+
 def test_save_and_reopen_round_trip(store, tmp_path):
     w = _window(store, tmp_path)
     paths = []
@@ -69,6 +112,62 @@ def test_save_and_reopen_round_trip(store, tmp_path):
     assert len(w2._candidate_paths) == 2
     assert w2._instruction.instruction() == "selfies, approved"
     assert w2._status_badge.text() in ("draft", "proposed", "validated")
+
+
+def test_reopen_proposed_shelf_restores_existing_proposal_review(store, tmp_path):
+    proposal_path = _write_existing_proposal(tmp_path)
+    shelf = _save_proposed_shelf(tmp_path, proposal_path)
+
+    w = _window(store, tmp_path)
+    w.reopen_shelf(shelf.shelf_id)
+
+    assert w._state == "REVIEW"
+    assert w._proposal_result is not None
+    assert w._proposal_result.proposal["proposal_id"] == "intake_20260525T101628Z"
+    assert w._proposal_result.proposal_json_path == str(proposal_path)
+    assert w._proposal_path == str(proposal_path)
+
+
+def test_reopen_proposed_shelf_does_not_generate_new_proposal(monkeypatch, store, tmp_path):
+    from eagle_intake_shelf import runner_bridge
+
+    proposal_path = _write_existing_proposal(tmp_path)
+    shelf = _save_proposed_shelf(tmp_path, proposal_path)
+    monkeypatch.setattr(
+        runner_bridge,
+        "create_proposal",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("must not regenerate")),
+    )
+
+    w = _window(store, tmp_path)
+    w.reopen_shelf(shelf.shelf_id)
+
+    assert w._state == "REVIEW"
+    assert w._proposal_result.proposal["proposal_id"] == "intake_20260525T101628Z"
+
+
+def test_reopen_proposed_shelf_missing_proposal_fails_safely(store, tmp_path):
+    missing = tmp_path / "Staging" / "Eagle_Metadata_Workbench" / "missing.json"
+    shelf = _save_proposed_shelf(tmp_path, missing)
+
+    w = _window(store, tmp_path)
+    w.reopen_shelf(shelf.shelf_id)
+
+    assert w._state == "ERROR"
+    assert w._proposal_result is None
+    assert "could not restore existing proposal" in w._status_label.text().lower()
+
+
+def test_reopen_proposed_shelf_invalid_status_fails_safely(store, tmp_path):
+    proposal_path = _write_existing_proposal(tmp_path, status="DRAFT")
+    shelf = _save_proposed_shelf(tmp_path, proposal_path)
+
+    w = _window(store, tmp_path)
+    w.reopen_shelf(shelf.shelf_id)
+
+    assert w._state == "ERROR"
+    assert w._proposal_result is None
+    assert "proposal status" in w._status_label.text().lower()
 
 
 def test_close_with_items_autosaves_when_configured(store, tmp_path):
