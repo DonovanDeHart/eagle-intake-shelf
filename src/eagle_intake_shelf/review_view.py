@@ -39,12 +39,19 @@ class ReviewView(QWidget):
     approveClicked = Signal()
     backClicked = Signal()
 
-    def __init__(self, parent=None, live_writes_enabled: bool = False, live_pilot_enabled: bool = False):
+    def __init__(
+        self,
+        parent=None,
+        live_writes_enabled: bool = False,
+        live_pilot_enabled: bool = False,
+        live_pilot_continuation_enabled: bool = False,
+    ):
         super().__init__(parent)
         self.setObjectName("ReviewPanel")
         self._md_path: str | None = None
         self._live_writes_enabled = live_writes_enabled
         self._live_pilot_enabled = live_pilot_enabled
+        self._live_pilot_continuation_enabled = live_pilot_continuation_enabled
 
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 14, 14, 14)
@@ -62,10 +69,13 @@ class ReviewView(QWidget):
         mode_row = QHBoxLayout()
         self._live_smoke = QRadioButton("Live Smoke")
         self._live_pilot = QRadioButton("Live Pilot")
+        self._live_pilot_continuation = QRadioButton("Live Pilot Continuation")
         self._live_smoke.setChecked(True)
         self._live_pilot.setEnabled(bool(live_pilot_enabled))
+        self._live_pilot_continuation.setEnabled(bool(live_pilot_continuation_enabled))
         mode_row.addWidget(self._live_smoke)
         mode_row.addWidget(self._live_pilot)
+        mode_row.addWidget(self._live_pilot_continuation)
         self._mode_widget = QWidget()
         self._mode_widget.setLayout(mode_row)
         self._mode_widget.setVisible(bool(live_writes_enabled))
@@ -109,6 +119,12 @@ class ReviewView(QWidget):
         return "Validate Dry Run" if not self._live_writes_enabled else "Approve && Import"
 
     def selected_live_gate_mode(self) -> LiveGateMode:
+        if (
+            self._live_writes_enabled
+            and self._live_pilot_continuation_enabled
+            and self._live_pilot_continuation.isChecked()
+        ):
+            return LiveGateMode.PILOT_CONTINUATION
         if self._live_writes_enabled and self._live_pilot_enabled and self._live_pilot.isChecked():
             return LiveGateMode.PILOT
         return LiveGateMode.SMOKE
@@ -121,6 +137,7 @@ class ReviewView(QWidget):
         self._safety.setVisible(not self._live_writes_enabled)
         self._mode_widget.setVisible(bool(self._live_writes_enabled))
         self._live_pilot.setEnabled(bool(self._live_pilot_enabled))
+        self._live_pilot_continuation.setEnabled(bool(self._live_pilot_continuation_enabled))
         s = summarize(proposal)
         self._counts.setText(
             f"✅ {s['approved']} to import   "

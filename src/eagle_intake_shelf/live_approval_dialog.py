@@ -32,7 +32,15 @@ class LiveApprovalDialog(QDialog):
         self.proposal_id = proposal_id
         self._expected_phrase = approval_phrase(proposal_id)
         mode = normalize_gate_mode(gate_mode).value
-        title = "LIVE PILOT APPLY" if mode == "pilot" else "LIVE SMOKE APPLY"
+        if mode == "pilot_continuation":
+            title = "LIVE PILOT CONTINUATION APPLY"
+            button_text = "Run Live Pilot Continuation"
+        elif mode == "pilot":
+            title = "LIVE PILOT APPLY"
+            button_text = "Run Live Pilot"
+        else:
+            title = "LIVE SMOKE APPLY"
+            button_text = "Run Live Smoke Test"
         self.setWindowTitle("Live import approval")
         self.setMinimumWidth(520)
 
@@ -74,7 +82,7 @@ class LiveApprovalDialog(QDialog):
         self._buttons.accepted.connect(self.accept)
         self._buttons.rejected.connect(self.reject)
         self.approve_button = self._buttons.button(QDialogButtonBox.Ok)
-        self.approve_button.setText("Run Live Pilot" if mode == "pilot" else "Run Live Smoke Test")
+        self.approve_button.setText(button_text)
         self.approve_button.setEnabled(False)
         root.addWidget(self._buttons)
 

@@ -219,3 +219,67 @@ def test_pilot_gate_proof_requires_pilot_config_and_proposal_id_match():
     assert proof.valid is False
     assert any("Pilot live gate is not enabled" in reason for reason in proof.failure_reasons)
     assert any("pilot proposal id" in reason.lower() for reason in proof.failure_reasons)
+
+
+def test_pilot_continuation_gate_proof_requires_exact_scope_and_dry_run_audit():
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    session = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True)
+    proof = GateProof(
+        proposal_id="intake_20260526T030201Z",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260526T030201Z.json",
+        live_session=session,
+        approval=ApprovalRecord.from_typed_phrase(
+            "intake_20260526T030201Z",
+            "ENABLE LIVE IMPORT FOR intake_20260526T030201Z",
+        ),
+        preflight_passed=True,
+        smoke_test=False,
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        approved_count=2,
+        expected_count_before=350,
+        expected_count_after=352,
+        expected_returned_id_count=2,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id_match=True,
+        pilot_continuation_dry_run_audit_valid=True,
+    )
+
+    assert proof.valid is True
+    audit = proof.to_audit_dict()
+    assert audit["gate_mode"] == "pilot_continuation"
+    assert audit["pilot_continuation_live"] is True
+    assert audit["persistent_pilot_continuation_opt_in"] is True
+    assert audit["pilot_continuation_proposal_id_match"] is True
+    assert audit["pilot_continuation_dry_run_audit_valid"] is True
+    assert audit["approved_count"] == 2
+    assert audit["expected_item_count_before"] == 350
+    assert audit["expected_item_count_after"] == 352
+    assert audit["expected_returned_id_count"] == 2
+
+
+def test_pilot_continuation_gate_proof_rejects_missing_scope_requirements():
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    session = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True)
+    proof = GateProof(
+        proposal_id="proposal_a",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        live_session=session,
+        approval=ApprovalRecord.from_typed_phrase("proposal_a", "ENABLE LIVE IMPORT FOR proposal_a"),
+        preflight_passed=True,
+        smoke_test=False,
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        approved_count=3,
+        pilot_continuation_enabled=False,
+        pilot_continuation_proposal_id_match=False,
+        pilot_continuation_dry_run_audit_valid=False,
+    )
+
+    assert proof.valid is False
+    assert any("Continuation live gate is not enabled" in reason for reason in proof.failure_reasons)
+    assert any("continuation proposal id" in reason.lower() for reason in proof.failure_reasons)
+    assert any("exactly 2" in reason for reason in proof.failure_reasons)
+    assert any("dry-run audit" in reason.lower() for reason in proof.failure_reasons)

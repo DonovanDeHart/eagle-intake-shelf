@@ -64,3 +64,29 @@ def test_live_approval_dialog_labels_pilot_mode_and_returned_id_count():
     assert dialog._mode_value.text() == "pilot"
     assert dialog._expected_returned_value.text() == "3"
     assert dialog.approve_button.text() == "Run Live Pilot"
+
+
+def test_live_approval_dialog_labels_pilot_continuation_mode():
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from eagle_intake_shelf.live_gate import LiveGateMode
+    from eagle_intake_shelf.live_approval_dialog import LiveApprovalDialog
+
+    dialog = LiveApprovalDialog(
+        proposal_id="intake_20260526T030201Z",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260526T030201Z.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260526T030201Z.md",
+        approved_count=2,
+        deferred_count=0,
+        unsupported_count=0,
+        expected_count_before=350,
+        expected_count_after=352,
+        expected_returned_id_count=2,
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        audit_destination="B:/AI/Staging/Eagle_Logs",
+    )
+
+    assert "LIVE PILOT CONTINUATION APPLY" in dialog._warning.text()
+    assert dialog._mode_value.text() == "pilot_continuation"
+    assert dialog._expected_returned_value.text() == "2"
+    assert dialog.approve_button.text() == "Run Live Pilot Continuation"

@@ -456,6 +456,50 @@ Pilot audits must distinguish `gate_mode: pilot` from `gate_mode: smoke`, record
 pilot config opt-in and proposal ID match, record expected returned item ID count, and
 preserve the no-rollback/no-cleanup posture.
 
+## 15. Live Gate v2 Pilot Continuation
+
+Pilot continuation is a narrow partial-success recovery gate for a reviewed pilot where
+one item has already imported and the original proposal must not be retried unchanged.
+It is not a generic batch-size expansion.
+
+Continuation gate behavior is exact-scope:
+
+- Gate mode is `pilot_continuation`.
+- `live_writes_enabled` must be true.
+- `live_pilot_continuation_enabled` must be true.
+- `live_pilot_continuation_proposal_id` must exactly match the active proposal ID.
+- The proposal must have exactly two approved candidates.
+- Expected post-apply count is derived as `expected_count + approved_count`.
+- For the current continuation proposal, the expected count transition is `350 -> 352`.
+- Expected returned item ID count is exactly two.
+- Each staged candidate must map through the intake manifest to a safe `B:\AI` source
+  path, and source/staged/proposal SHA-256 values must match.
+- Folder assignment remains disabled unless explicit resolved `folder_ids` are present
+  and audited.
+
+Continuation preflight must validate the exact dry-run audit for the active proposal and
+current baseline before approval. The dry-run audit must expose and match:
+
+- `proposal_id` equal to the active continuation proposal ID.
+- `mode: DRY-RUN`.
+- `approved_count: 2`.
+- `item_count_expected` and `item_count_actual` equal to the current expected baseline.
+- `processed_count: 2`.
+- `processed_total: 2`.
+- `processed_summary: "2/2 items processed"`.
+- `aborted: false`.
+
+If the audit is missing, malformed, for a different proposal, stale for the current
+baseline, aborted, or missing any required schema field, live preflight must fail before
+typed approval. This preserves the rule that stale or ambiguous dry-run evidence cannot
+authorize a live write.
+
+Continuation approval still requires the exact proposal-bound phrase:
+
+```text
+ENABLE LIVE IMPORT FOR <proposal_id>
+```
+
 Live Gate v2 non-goals:
 
 - No production import mode.

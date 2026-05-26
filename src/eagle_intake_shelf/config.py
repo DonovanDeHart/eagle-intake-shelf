@@ -24,6 +24,8 @@ DEFAULTS = {
     "live_writes_enabled": False,
     "live_pilot_enabled": False,
     "live_pilot_proposal_id": "",
+    "live_pilot_continuation_enabled": False,
+    "live_pilot_continuation_proposal_id": "",
     # UX / settings
     "theme": "Solid Modern",
     "run_at_startup": False,
@@ -45,6 +47,8 @@ class ShelfConfig:
     live_writes_enabled: bool = DEFAULTS["live_writes_enabled"]
     live_pilot_enabled: bool = DEFAULTS["live_pilot_enabled"]
     live_pilot_proposal_id: str = DEFAULTS["live_pilot_proposal_id"]
+    live_pilot_continuation_enabled: bool = DEFAULTS["live_pilot_continuation_enabled"]
+    live_pilot_continuation_proposal_id: str = DEFAULTS["live_pilot_continuation_proposal_id"]
     theme: str = DEFAULTS["theme"]
     run_at_startup: bool = DEFAULTS["run_at_startup"]
     close_when_empty: bool = DEFAULTS["close_when_empty"]

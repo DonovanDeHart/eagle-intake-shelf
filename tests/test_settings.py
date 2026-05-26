@@ -49,6 +49,10 @@ def test_live_pilot_defaults_are_disabled():
     assert DEFAULTS["live_pilot_proposal_id"] == ""
     assert cfg.live_pilot_enabled is False
     assert cfg.live_pilot_proposal_id == ""
+    assert DEFAULTS["live_pilot_continuation_enabled"] is False
+    assert DEFAULTS["live_pilot_continuation_proposal_id"] == ""
+    assert cfg.live_pilot_continuation_enabled is False
+    assert cfg.live_pilot_continuation_proposal_id == ""
 
 
 def test_example_config_keeps_live_pilot_disabled():
@@ -59,6 +63,8 @@ def test_example_config_keeps_live_pilot_disabled():
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert raw["live_pilot_enabled"] is False
     assert raw["live_pilot_proposal_id"] == ""
+    assert raw["live_pilot_continuation_enabled"] is False
+    assert raw["live_pilot_continuation_proposal_id"] == ""
 
 
 def test_live_checkbox_is_disabled_and_unchecked():

@@ -20,6 +20,7 @@ class LiveGateMode(str, Enum):
 
     SMOKE = "smoke"
     PILOT = "pilot"
+    PILOT_CONTINUATION = "pilot_continuation"
 
 
 def normalize_gate_mode(value: "LiveGateMode | str") -> LiveGateMode:
@@ -113,6 +114,9 @@ class GateProof:
     expected_returned_id_count: Optional[int] = None
     pilot_enabled: bool = False
     pilot_proposal_id_match: bool = False
+    pilot_continuation_enabled: bool = False
+    pilot_continuation_proposal_id_match: bool = False
+    pilot_continuation_dry_run_audit_valid: bool = False
 
     @property
     def failure_reasons(self) -> list[str]:
@@ -135,6 +139,15 @@ class GateProof:
                 reasons.append("Configured pilot proposal id does not match the active proposal.")
             if self.approved_count != 3:
                 reasons.append("Pilot live gate requires exactly 3 approved candidates.")
+        if mode == LiveGateMode.PILOT_CONTINUATION:
+            if not self.pilot_continuation_enabled:
+                reasons.append("Continuation live gate is not enabled.")
+            if not self.pilot_continuation_proposal_id_match:
+                reasons.append("Configured continuation proposal id does not match the active proposal.")
+            if self.approved_count != 2:
+                reasons.append("Pilot continuation live gate requires exactly 2 approved candidates.")
+            if not self.pilot_continuation_dry_run_audit_valid:
+                reasons.append("Pilot continuation dry-run audit validation did not pass.")
         return reasons
 
     @property
@@ -153,8 +166,12 @@ class GateProof:
             "preflight_passed": self.preflight_passed,
             "smoke_test": self.smoke_test,
             "pilot_live": mode == LiveGateMode.PILOT,
+            "pilot_continuation_live": mode == LiveGateMode.PILOT_CONTINUATION,
             "persistent_pilot_opt_in": self.pilot_enabled,
             "pilot_proposal_id_match": self.pilot_proposal_id_match,
+            "persistent_pilot_continuation_opt_in": self.pilot_continuation_enabled,
+            "pilot_continuation_proposal_id_match": self.pilot_continuation_proposal_id_match,
+            "pilot_continuation_dry_run_audit_valid": self.pilot_continuation_dry_run_audit_valid,
             "approved_count": self.approved_count,
             "expected_item_count_before": self.expected_count_before,
             "expected_item_count_after": self.expected_count_after,

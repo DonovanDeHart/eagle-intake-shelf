@@ -202,6 +202,8 @@ def run_live_preflight(
     gate_mode: LiveGateMode | str = LiveGateMode.SMOKE,
     pilot_enabled: bool = False,
     pilot_proposal_id: str = "",
+    pilot_continuation_enabled: bool = False,
+    pilot_continuation_proposal_id: str = "",
 ) -> LivePreflightResult:
     """Read-only live gate preflight for smoke or exact-scope pilot gates."""
     mode = normalize_gate_mode(gate_mode)
@@ -245,7 +247,7 @@ def run_live_preflight(
             "PASS" if len(candidates) == 1 else "FAIL",
             f"approved={len(candidates)}",
         )
-    else:
+    elif mode == LiveGateMode.PILOT:
         result.add(
             "pilot_config_enabled",
             "PASS" if pilot_enabled else "FAIL",
@@ -260,6 +262,25 @@ def run_live_preflight(
         result.add(
             "pilot_candidate_count",
             "PASS" if len(candidates) == 3 else "FAIL",
+            f"approved={len(candidates)}",
+        )
+    elif mode == LiveGateMode.PILOT_CONTINUATION:
+        result.add(
+            "pilot_continuation_config_enabled",
+            "PASS" if pilot_continuation_enabled else "FAIL",
+            f"live_pilot_continuation_enabled={pilot_continuation_enabled}",
+        )
+        continuation_matches = bool(
+            pilot_continuation_proposal_id and pilot_continuation_proposal_id == proposal_id
+        )
+        result.add(
+            "pilot_continuation_proposal_id",
+            "PASS" if continuation_matches else "FAIL",
+            f"configured={pilot_continuation_proposal_id or '<empty>'}, active={proposal_id}",
+        )
+        result.add(
+            "pilot_continuation_candidate_count",
+            "PASS" if len(candidates) == 2 else "FAIL",
             f"approved={len(candidates)}",
         )
 
@@ -358,6 +379,15 @@ def run_live_preflight(
             )
         elif folder_ids:
             result.add(f"candidate_folder_assignment:{idx}", "PASS", f"folder_ids={folder_ids}")
+
+    if mode == LiveGateMode.PILOT_CONTINUATION:
+        _check_pilot_continuation_dry_run_audit(
+            result=result,
+            cfg=cfg,
+            proposal_id=str(proposal_id or ""),
+            expected_count=expected_count,
+            approved_count=len(candidates),
+        )
 
     return result
 
@@ -532,6 +562,108 @@ def _sha256_file(path: str) -> str:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _check_pilot_continuation_dry_run_audit(
+    *,
+    result: LivePreflightResult,
+    cfg,
+    proposal_id: str,
+    expected_count: int,
+    approved_count: int,
+) -> None:
+    logs_dir = getattr(cfg, "LOGS_DIR", "")
+    audit_path = _latest_dry_run_audit_path(logs_dir, proposal_id)
+    if not audit_path:
+        result.add(
+            "pilot_continuation_dry_run_audit",
+            "FAIL",
+            f"Missing dry-run audit for proposal_id={proposal_id}",
+        )
+        return
+    try:
+        if hasattr(cfg, "assert_safe_path"):
+            cfg.assert_safe_path(audit_path)
+        with open(audit_path, "r", encoding="utf-8") as f:
+            audit = json.load(f)
+    except json.JSONDecodeError as e:
+        result.add(
+            "pilot_continuation_dry_run_audit",
+            "FAIL",
+            f"Malformed dry-run audit JSON: {e}",
+        )
+        return
+    except (OSError, ValueError) as e:
+        result.add("pilot_continuation_dry_run_audit", "FAIL", str(e))
+        return
+    if not isinstance(audit, dict):
+        result.add("pilot_continuation_dry_run_audit", "FAIL", "Dry-run audit JSON must be an object.")
+        return
+
+    required = (
+        "proposal_id",
+        "mode",
+        "approved_count",
+        "item_count_expected",
+        "item_count_actual",
+        "processed_count",
+        "processed_total",
+        "processed_summary",
+        "aborted",
+    )
+    missing = [key for key in required if key not in audit]
+    if missing:
+        result.add(
+            "pilot_continuation_dry_run_audit",
+            "FAIL",
+            "Schema gap: dry-run audit missing " + ", ".join(missing),
+        )
+        return
+
+    expected_summary = f"{approved_count}/{approved_count} items processed"
+    checks = {
+        "proposal_id": audit.get("proposal_id") == proposal_id,
+        "mode": audit.get("mode") == "DRY-RUN",
+        "approved_count": audit.get("approved_count") == approved_count,
+        "item_count_expected": audit.get("item_count_expected") == expected_count,
+        "item_count_actual": audit.get("item_count_actual") == expected_count,
+        "processed_count": audit.get("processed_count") == approved_count,
+        "processed_total": audit.get("processed_total") == approved_count,
+        "processed_summary": audit.get("processed_summary") == expected_summary,
+        "aborted": audit.get("aborted") is False,
+    }
+    failures = [name for name, passed in checks.items() if not passed]
+    if failures:
+        result.add(
+            "pilot_continuation_dry_run_audit",
+            "FAIL",
+            "Dry-run audit mismatch: "
+            + ", ".join(f"{name}={audit.get(name)!r}" for name in failures),
+        )
+        return
+
+    result.add(
+        "pilot_continuation_dry_run_audit",
+        "PASS",
+        f"{audit_path}; {expected_summary}; baseline={expected_count}",
+    )
+
+
+def _latest_dry_run_audit_path(logs_dir: str, proposal_id: str) -> Optional[str]:
+    if not logs_dir or not proposal_id or not os.path.isdir(logs_dir):
+        return None
+    prefix = f"{proposal_id}_audit_"
+    try:
+        candidates = [
+            os.path.join(logs_dir, name)
+            for name in os.listdir(logs_dir)
+            if name.startswith(prefix) and name.endswith(".json")
+        ]
+    except OSError:
+        return None
+    if not candidates:
+        return None
+    return max(candidates, key=os.path.getmtime)
 
 
 def create_proposal(

@@ -197,6 +197,76 @@ def test_apply_live_valid_pilot_proof_uses_derived_expected_after(monkeypatch):
     assert view.imported_count == 3
 
 
+def test_apply_live_valid_pilot_continuation_proof_records_continuation_gate_metadata(monkeypatch):
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    calls = {}
+
+    class Result:
+        def to_dict(self):
+            return {
+                "imported": [
+                    {"filename": "b.pdf", "item_id": "ITEM2", "status": "success"},
+                    {"filename": "c.pdf", "item_id": "ITEM3", "status": "success"},
+                ],
+                "tagged": [],
+                "foldered": [],
+                "errors": [],
+                "aborted": False,
+                "abort_reason": None,
+            }
+
+    class ApplyRunner:
+        @staticmethod
+        def apply_proposal(**kwargs):
+            calls.update(kwargs)
+            return Result()
+
+    class Config:
+        LOGS_DIR = "B:/AI/Staging/Eagle_Logs"
+
+    proof = GateProof(
+        proposal_id="intake_20260526T030201Z",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260526T030201Z.json",
+        live_session=LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True),
+        approval=ApprovalRecord.from_typed_phrase(
+            "intake_20260526T030201Z",
+            "ENABLE LIVE IMPORT FOR intake_20260526T030201Z",
+        ),
+        preflight_passed=True,
+        smoke_test=False,
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        approved_count=2,
+        expected_count_before=350,
+        expected_count_after=352,
+        expected_returned_id_count=2,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id_match=True,
+        pilot_continuation_dry_run_audit_valid=True,
+    )
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: {
+        "apply_runner": ApplyRunner,
+        "config": Config,
+    })
+    monkeypatch.setattr(runner_bridge, "_resolve_audit_log_path", lambda runner, proposal_id: None)
+
+    view = runner_bridge.apply(
+        proposal_json_path=proof.proposal_json_path,
+        expected_count=350,
+        runner_dir="fake",
+        live=True,
+        gate_proof=proof,
+    )
+
+    assert calls["apply"] is True
+    assert calls["audit_metadata"]["gate_results"]["gate_mode"] == "pilot_continuation"
+    assert calls["audit_metadata"]["expected_item_count_after"] == 352
+    assert calls["audit_metadata"]["expected_returned_id_count"] == 2
+    assert view.mode == "APPLY"
+    assert view.imported_count == 2
+
+
 def test_apply_ignores_malformed_import_entries_without_attribute_error(monkeypatch):
     from eagle_intake_shelf.config import ShelfConfig
     from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveSessionState
@@ -334,6 +404,31 @@ def test_review_live_pilot_mode_requires_explicit_selection_and_config():
     assert enabled.selected_live_gate_mode() == LiveGateMode.SMOKE
     enabled._live_pilot.setChecked(True)
     assert enabled.selected_live_gate_mode() == LiveGateMode.PILOT
+
+
+def test_review_live_pilot_continuation_mode_requires_explicit_selection_and_config():
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from eagle_intake_shelf.live_gate import LiveGateMode
+    from eagle_intake_shelf.review_view import ReviewView
+
+    disabled = ReviewView(
+        live_writes_enabled=True,
+        live_pilot_enabled=True,
+        live_pilot_continuation_enabled=False,
+    )
+    disabled.load({"scan_summary": {"approved": 2}, "approved_candidates": [{"filename": "x.pdf"}]}, md_path=None)
+    assert disabled._live_pilot_continuation.isEnabled() is False
+
+    enabled = ReviewView(
+        live_writes_enabled=True,
+        live_pilot_enabled=True,
+        live_pilot_continuation_enabled=True,
+    )
+    enabled.load({"scan_summary": {"approved": 2}, "approved_candidates": [{"filename": "x.pdf"}]}, md_path=None)
+    assert enabled.selected_live_gate_mode() == LiveGateMode.SMOKE
+    enabled._live_pilot_continuation.setChecked(True)
+    assert enabled.selected_live_gate_mode() == LiveGateMode.PILOT_CONTINUATION
 
 
 def test_summarize_reduces_proposal():
@@ -511,6 +606,38 @@ def _pilot_candidates(tmp_path, *, proposal_id="proposal_a", count=3, mismatch_i
         })
     _write_manifest_entries(tmp_path, proposal_id, entries)
     return candidates
+
+
+def _write_dry_run_audit(
+    tmp_path,
+    proposal_id,
+    *,
+    approved_count=2,
+    item_count_expected=350,
+    item_count_actual=350,
+    processed_count=2,
+    processed_total=2,
+    processed_summary="2/2 items processed",
+    mode="DRY-RUN",
+    aborted=False,
+):
+    import json
+    logs_dir = tmp_path / "AI" / "Staging" / "Eagle_Logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    path = logs_dir / f"{proposal_id}_audit_20260526.json"
+    audit = {
+        "mode": mode,
+        "proposal_id": proposal_id,
+        "approved_count": approved_count,
+        "item_count_expected": item_count_expected,
+        "item_count_actual": item_count_actual,
+        "processed_count": processed_count,
+        "processed_total": processed_total,
+        "processed_summary": processed_summary,
+        "aborted": aborted,
+    }
+    path.write_text(json.dumps(audit), encoding="utf-8")
+    return path
 
 
 def test_get_current_item_count_uses_live_read_client(monkeypatch, tmp_path):
@@ -877,6 +1004,169 @@ def test_pilot_preflight_blocks_folder_assignment_without_folder_ids(monkeypatch
     assert result.passed is True
     assert any(check["name"] == "candidate_folder_assignment:1" and check["status"] == "PASS"
                and "no folder_ids" in check["detail"]
+               for check in result.checks)
+
+
+def test_pilot_continuation_preflight_accepts_exact_two_with_exact_dry_run_audit(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=350)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260526T030201Z"
+    proposal_path = _write_proposal(
+        tmp_path,
+        proposal_id=proposal_id,
+        candidates=_pilot_candidates(tmp_path, proposal_id=proposal_id, count=2),
+    )
+    _write_dry_run_audit(tmp_path, proposal_id)
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        350,
+        "fake",
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id=proposal_id,
+    )
+
+    assert result.passed is True
+    assert result.approved_count == 2
+    assert result.expected_count_after == 352
+    assert result.expected_returned_id_count == 2
+    assert any(check["name"] == "pilot_continuation_candidate_count" and check["status"] == "PASS"
+               for check in result.checks)
+    assert any(check["name"] == "pilot_continuation_dry_run_audit" and check["status"] == "PASS"
+               for check in result.checks)
+
+
+@pytest.mark.parametrize(
+    "audit_overrides, expected_detail",
+    [
+        ({"proposal_id": "wrong"}, "proposal_id"),
+        ({"mode": "APPLY"}, "mode"),
+        ({"approved_count": 3}, "approved_count"),
+        ({"item_count_actual": 349}, "item_count_actual"),
+        ({"processed_summary": "1/2 items processed"}, "processed_summary"),
+        ({"aborted": True}, "aborted"),
+    ],
+)
+def test_pilot_continuation_preflight_rejects_wrong_dry_run_audit(
+    monkeypatch,
+    tmp_path,
+    audit_overrides,
+    expected_detail,
+):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=350)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260526T030201Z"
+    proposal_path = _write_proposal(
+        tmp_path,
+        proposal_id=proposal_id,
+        candidates=_pilot_candidates(tmp_path, proposal_id=proposal_id, count=2),
+    )
+    audit_path = _write_dry_run_audit(tmp_path, proposal_id)
+    import json
+    audit = json.loads(audit_path.read_text(encoding="utf-8"))
+    audit.update(audit_overrides)
+    audit_path.write_text(json.dumps(audit), encoding="utf-8")
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        350,
+        "fake",
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id=proposal_id,
+    )
+
+    assert result.passed is False
+    assert any(
+        check["name"] == "pilot_continuation_dry_run_audit"
+        and check["status"] == "FAIL"
+        and expected_detail in check["detail"]
+        for check in result.checks
+    )
+
+
+def test_pilot_continuation_preflight_rejects_missing_or_schema_gap_dry_run_audit(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=350)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260526T030201Z"
+    proposal_path = _write_proposal(
+        tmp_path,
+        proposal_id=proposal_id,
+        candidates=_pilot_candidates(tmp_path, proposal_id=proposal_id, count=2),
+    )
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    missing = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        350,
+        "fake",
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id=proposal_id,
+    )
+    assert missing.passed is False
+    assert any(check["name"] == "pilot_continuation_dry_run_audit" and "Missing" in check["detail"]
+               for check in missing.checks)
+
+    audit_path = _write_dry_run_audit(tmp_path, proposal_id)
+    import json
+    audit = json.loads(audit_path.read_text(encoding="utf-8"))
+    audit.pop("item_count_expected")
+    audit_path.write_text(json.dumps(audit), encoding="utf-8")
+
+    schema_gap = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        350,
+        "fake",
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id=proposal_id,
+    )
+    assert schema_gap.passed is False
+    assert any(
+        check["name"] == "pilot_continuation_dry_run_audit"
+        and "Schema gap" in check["detail"]
+        and "item_count_expected" in check["detail"]
+        for check in schema_gap.checks
+    )
+
+
+def test_pilot_continuation_preflight_rejects_malformed_dry_run_audit(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=350)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260526T030201Z"
+    proposal_path = _write_proposal(
+        tmp_path,
+        proposal_id=proposal_id,
+        candidates=_pilot_candidates(tmp_path, proposal_id=proposal_id, count=2),
+    )
+    logs_dir = tmp_path / "AI" / "Staging" / "Eagle_Logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    (logs_dir / f"{proposal_id}_audit_20260526.json").write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        350,
+        "fake",
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id=proposal_id,
+    )
+
+    assert result.passed is False
+    assert any(check["name"] == "pilot_continuation_dry_run_audit" and "malformed" in check["detail"].lower()
                for check in result.checks)
 
 

@@ -85,6 +85,73 @@ def test_preflight_failure_result_includes_failed_check_detail(monkeypatch, tmp_
     }]
 
 
+def test_dry_run_audit_records_exact_preflight_and_processed_summary(monkeypatch, tmp_path):
+    import json
+
+    runner_dir = Path(__file__).resolve().parents[2] / "EagleImportRunner"
+    if str(runner_dir) not in sys.path:
+        sys.path.insert(0, str(runner_dir))
+
+    import apply_runner
+
+    files = []
+    for name in ("remaining_a.pdf", "remaining_b.pdf"):
+        source = tmp_path / name
+        source.write_bytes(b"%PDF-1.4 continuation")
+        files.append(source)
+    proposal_path = tmp_path / "intake_20260526T030201Z.json"
+    proposal_path.write_text(json.dumps({
+        "proposal_id": "intake_20260526T030201Z",
+        "status": "PROPOSED",
+        "approved_candidates": [
+            {
+                "filename": files[0].name,
+                "path": str(files[0]),
+                "proposed_tags": ["status:needs-review", "format:pdf"],
+            },
+            {
+                "filename": files[1].name,
+                "path": str(files[1]),
+                "proposed_tags": ["status:needs-review", "format:pdf"],
+            },
+        ],
+    }), encoding="utf-8")
+
+    class FakeClient:
+        def get_item_count(self):
+            return 350
+
+    monkeypatch.setattr(apply_runner, "LOGS_DIR", str(tmp_path))
+    monkeypatch.setattr(apply_runner, "EagleClient", lambda: FakeClient())
+
+    result = apply_runner.apply_proposal(
+        proposal_path=str(proposal_path),
+        expected_count=350,
+        apply=False,
+    )
+
+    assert result.aborted is False
+    audits = list(tmp_path.glob("intake_20260526T030201Z_audit_*.json"))
+    assert len(audits) == 1
+    audit = json.loads(audits[0].read_text(encoding="utf-8"))
+    assert audit["mode"] == "DRY-RUN"
+    assert audit["proposal_id"] == "intake_20260526T030201Z"
+    assert audit["approved_count"] == 2
+    assert audit["item_count_expected"] == 350
+    assert audit["item_count_actual"] == 350
+    assert audit["processed_count"] == 2
+    assert audit["processed_total"] == 2
+    assert audit["processed_summary"] == "2/2 items processed"
+    assert audit["aborted"] is False
+    assert any(
+        check["name"] == "item_count"
+        and check["expected"] == 350
+        and check["actual"] == 350
+        and check["status"] == "PASS"
+        for check in audit["preflight_checks"]
+    )
+
+
 def test_live_apply_writes_apply_audit_when_tag_apply_raises_non_eagle_error(monkeypatch, tmp_path):
     import json
 

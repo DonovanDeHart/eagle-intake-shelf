@@ -186,6 +186,7 @@ class MainWindow(QWidget):
         self._review = ReviewView(
             live_writes_enabled=self.live_session.active,
             live_pilot_enabled=bool(self.config.live_pilot_enabled),
+            live_pilot_continuation_enabled=bool(self.config.live_pilot_continuation_enabled),
         )
         self._review.backClicked.connect(self._reset)
         self._review.approveClicked.connect(self._on_approve)
@@ -331,6 +332,8 @@ class MainWindow(QWidget):
             gate_mode=gate_mode,
             pilot_enabled=bool(self.config.live_pilot_enabled),
             pilot_proposal_id=self.config.live_pilot_proposal_id,
+            pilot_continuation_enabled=bool(self.config.live_pilot_continuation_enabled),
+            pilot_continuation_proposal_id=self.config.live_pilot_continuation_proposal_id,
         )
         if not preflight.passed:
             proposal_id = preflight.proposal_id or self._proposal_result.proposal.get("proposal_id", "")
@@ -353,6 +356,16 @@ class MainWindow(QWidget):
                 pilot_proposal_id_match=(
                     bool(self.config.live_pilot_proposal_id)
                     and self.config.live_pilot_proposal_id == proposal_id
+                ),
+                pilot_continuation_enabled=bool(self.config.live_pilot_continuation_enabled),
+                pilot_continuation_proposal_id_match=(
+                    bool(self.config.live_pilot_continuation_proposal_id)
+                    and self.config.live_pilot_continuation_proposal_id == proposal_id
+                ),
+                pilot_continuation_dry_run_audit_valid=any(
+                    c.get("name") == "pilot_continuation_dry_run_audit"
+                    and c.get("status") == "PASS"
+                    for c in preflight.checks
                 ),
             )
             logs_dir = os.path.join(
@@ -421,8 +434,25 @@ class MainWindow(QWidget):
                 bool(self.config.live_pilot_proposal_id)
                 and self.config.live_pilot_proposal_id == (preflight.proposal_id or proposal.get("proposal_id", ""))
             ),
+            pilot_continuation_enabled=bool(self.config.live_pilot_continuation_enabled),
+            pilot_continuation_proposal_id_match=(
+                bool(self.config.live_pilot_continuation_proposal_id)
+                and self.config.live_pilot_continuation_proposal_id
+                == (preflight.proposal_id or proposal.get("proposal_id", ""))
+            ),
+            pilot_continuation_dry_run_audit_valid=any(
+                c.get("name") == "pilot_continuation_dry_run_audit"
+                and c.get("status") == "PASS"
+                for c in preflight.checks
+            ),
         )
-        self._show_busy("Running LIVE pilot…" if gate_mode == LiveGateMode.PILOT else "Running LIVE smoke test…")
+        if gate_mode == LiveGateMode.PILOT_CONTINUATION:
+            busy_text = "Running LIVE pilot continuation…"
+        elif gate_mode == LiveGateMode.PILOT:
+            busy_text = "Running LIVE pilot…"
+        else:
+            busy_text = "Running LIVE smoke test…"
+        self._show_busy(busy_text)
 
         def job():
             return runner_bridge.apply(
