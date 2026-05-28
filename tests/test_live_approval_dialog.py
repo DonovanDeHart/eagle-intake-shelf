@@ -90,3 +90,32 @@ def test_live_approval_dialog_labels_pilot_continuation_mode():
     assert dialog._mode_value.text() == "pilot_continuation"
     assert dialog._expected_returned_value.text() == "2"
     assert dialog.approve_button.text() == "Run Live Pilot Continuation"
+
+
+def test_live_approval_dialog_labels_final_one_item_pilot_continuation():
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from PySide6.QtWidgets import QLabel
+    from eagle_intake_shelf.live_gate import LiveGateMode
+    from eagle_intake_shelf.live_approval_dialog import LiveApprovalDialog
+
+    dialog = LiveApprovalDialog(
+        proposal_id="intake_20260528T100123Z",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260528T100123Z.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260528T100123Z.md",
+        approved_count=1,
+        deferred_count=0,
+        unsupported_count=0,
+        expected_count_before=354,
+        expected_count_after=355,
+        expected_returned_id_count=1,
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        audit_destination="B:/AI/Staging/Eagle_Logs",
+    )
+
+    assert "LIVE PILOT CONTINUATION APPLY" in dialog._warning.text()
+    assert dialog._mode_value.text() == "pilot_continuation"
+    assert dialog._expected_returned_value.text() == "1"
+    labels = [label.text() for label in dialog.findChildren(QLabel)]
+    assert "354" in labels
+    assert "355" in labels

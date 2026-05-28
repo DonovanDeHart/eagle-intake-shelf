@@ -1040,6 +1040,90 @@ def test_pilot_continuation_preflight_accepts_exact_two_with_exact_dry_run_audit
                for check in result.checks)
 
 
+def test_pilot_continuation_preflight_accepts_exact_one_with_exact_dry_run_audit(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=354)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260528T100123Z"
+    proposal_path = _write_proposal(
+        tmp_path,
+        proposal_id=proposal_id,
+        candidates=_pilot_candidates(tmp_path, proposal_id=proposal_id, count=1),
+    )
+    _write_dry_run_audit(
+        tmp_path,
+        proposal_id,
+        approved_count=1,
+        item_count_expected=354,
+        item_count_actual=354,
+        processed_count=1,
+        processed_total=1,
+        processed_summary="1/1 items processed",
+    )
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        354,
+        "fake",
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id=proposal_id,
+    )
+
+    assert result.passed is True
+    assert result.approved_count == 1
+    assert result.expected_count_after == 355
+    assert result.expected_returned_id_count == 1
+    assert any(check["name"] == "pilot_continuation_candidate_count" and check["status"] == "PASS"
+               for check in result.checks)
+    assert any(check["name"] == "pilot_continuation_dry_run_audit" and check["status"] == "PASS"
+               for check in result.checks)
+
+
+@pytest.mark.parametrize("count", [0, 3, 4, 5])
+def test_pilot_continuation_preflight_rejects_counts_outside_one_or_two(monkeypatch, tmp_path, count):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=354)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = f"proposal_{count}"
+    proposal_path = _write_proposal(
+        tmp_path,
+        proposal_id=proposal_id,
+        candidates=_pilot_candidates(tmp_path, proposal_id=proposal_id, count=count),
+    )
+    _write_dry_run_audit(
+        tmp_path,
+        proposal_id,
+        approved_count=count,
+        item_count_expected=354,
+        item_count_actual=354,
+        processed_count=count,
+        processed_total=count,
+        processed_summary=f"{count}/{count} items processed",
+    )
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        354,
+        "fake",
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        pilot_continuation_enabled=True,
+        pilot_continuation_proposal_id=proposal_id,
+    )
+
+    assert result.passed is False
+    assert any(
+        check["name"] == "pilot_continuation_candidate_count"
+        and check["status"] == "FAIL"
+        and f"approved={count}" in check["detail"]
+        for check in result.checks
+    )
+
+
 @pytest.mark.parametrize(
     "audit_overrides, expected_detail",
     [

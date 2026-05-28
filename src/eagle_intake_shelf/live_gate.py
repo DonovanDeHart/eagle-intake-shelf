@@ -144,8 +144,8 @@ class GateProof:
                 reasons.append("Continuation live gate is not enabled.")
             if not self.pilot_continuation_proposal_id_match:
                 reasons.append("Configured continuation proposal id does not match the active proposal.")
-            if self.approved_count != 2:
-                reasons.append("Pilot continuation live gate requires exactly 2 approved candidates.")
+            if self.approved_count not in (1, 2):
+                reasons.append("Pilot continuation live gate requires exactly 1 or 2 approved candidates.")
             if not self.pilot_continuation_dry_run_audit_valid:
                 reasons.append("Pilot continuation dry-run audit validation did not pass.")
         return reasons

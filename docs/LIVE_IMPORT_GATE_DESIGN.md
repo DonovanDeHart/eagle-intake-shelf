@@ -468,10 +468,11 @@ Continuation gate behavior is exact-scope:
 - `live_writes_enabled` must be true.
 - `live_pilot_continuation_enabled` must be true.
 - `live_pilot_continuation_proposal_id` must exactly match the active proposal ID.
-- The proposal must have exactly two approved candidates.
+- The proposal must have exactly one or two approved candidates.
 - Expected post-apply count is derived as `expected_count + approved_count`.
-- For the current continuation proposal, the expected count transition is `350 -> 352`.
-- Expected returned item ID count is exactly two.
+- For the first continuation proposal, the expected count transition was `350 -> 352`.
+- For the final one-item continuation proposal, the expected count transition is `354 -> 355`.
+- Expected returned item ID count is derived from the approved candidate count.
 - Each staged candidate must map through the intake manifest to a safe `B:\AI` source
   path, and source/staged/proposal SHA-256 values must match.
 - Folder assignment remains disabled unless explicit resolved `folder_ids` are present
@@ -482,11 +483,11 @@ current baseline before approval. The dry-run audit must expose and match:
 
 - `proposal_id` equal to the active continuation proposal ID.
 - `mode: DRY-RUN`.
-- `approved_count: 2`.
+- `approved_count` equal to the active continuation proposal's approved candidate count.
 - `item_count_expected` and `item_count_actual` equal to the current expected baseline.
-- `processed_count: 2`.
-- `processed_total: 2`.
-- `processed_summary: "2/2 items processed"`.
+- `processed_count` equal to the approved candidate count.
+- `processed_total` equal to the approved candidate count.
+- `processed_summary` equal to `<approved_count>/<approved_count> items processed`.
 - `aborted: false`.
 
 If the audit is missing, malformed, for a different proposal, stale for the current

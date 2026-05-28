@@ -265,6 +265,7 @@ def run_live_preflight(
             f"approved={len(candidates)}",
         )
     elif mode == LiveGateMode.PILOT_CONTINUATION:
+        allowed_continuation_counts = {1, 2}
         result.add(
             "pilot_continuation_config_enabled",
             "PASS" if pilot_continuation_enabled else "FAIL",
@@ -280,7 +281,7 @@ def run_live_preflight(
         )
         result.add(
             "pilot_continuation_candidate_count",
-            "PASS" if len(candidates) == 2 else "FAIL",
+            "PASS" if len(candidates) in allowed_continuation_counts else "FAIL",
             f"approved={len(candidates)}",
         )
 
