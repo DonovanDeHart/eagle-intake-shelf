@@ -294,6 +294,172 @@ def test_live_apply_transient_tag_failure_does_not_duplicate_item_add(monkeypatc
     assert result.errors[0]["operation"] == "tag_apply"
 
 
+def test_live_apply_tag_timeout_recovers_when_read_only_item_get_has_tags(monkeypatch, tmp_path):
+    import json
+
+    runner_dir = Path(__file__).resolve().parents[2] / "EagleImportRunner"
+    if str(runner_dir) not in sys.path:
+        sys.path.insert(0, str(runner_dir))
+
+    import apply_runner
+
+    source_a = tmp_path / "a.pdf"
+    source_b = tmp_path / "b.pdf"
+    source_a.write_bytes(b"%PDF-1.4 a")
+    source_b.write_bytes(b"%PDF-1.4 b")
+    required_tags = ["status:needs-review", "project:none", "format:pdf", "type:pdf", "source:manual"]
+    proposal_path = tmp_path / "proposal_a.json"
+    proposal_path.write_text(json.dumps({
+        "proposal_id": "proposal_a",
+        "status": "PROPOSED",
+        "approved_candidates": [
+            {"filename": "a.pdf", "path": str(source_a), "proposed_tags": required_tags},
+            {"filename": "b.pdf", "path": str(source_b), "proposed_tags": required_tags},
+        ],
+    }), encoding="utf-8")
+
+    class FakeClient:
+        def __init__(self):
+            self.item_add_calls = 0
+            self.tag_calls = 0
+            self.count_reads = 0
+            self.items = {}
+
+        def get_item_count(self):
+            self.count_reads += 1
+            return 351 if self.count_reads == 1 else 351 + self.item_add_calls
+
+        def item_add(self, **kwargs):
+            self.item_add_calls += 1
+            item_id = f"ITEM{self.item_add_calls}"
+            self.items[item_id] = {"id": item_id, "tags": list(required_tags)}
+            return {"data": {"id": item_id}}
+
+        def get_item(self, item_id):
+            return self.items.get(item_id)
+
+        def item_add_tags(self, item_id, tags):
+            self.tag_calls += 1
+            if item_id == "ITEM1":
+                raise TimeoutError("timed out")
+            return {"success": True}
+
+    fake_client = FakeClient()
+    monkeypatch.setattr(apply_runner, "LOGS_DIR", str(tmp_path))
+    monkeypatch.setattr(apply_runner, "EagleClient", lambda: fake_client)
+    monkeypatch.setattr(apply_runner, "ITEM_READINESS_SLEEP_SECONDS", 0)
+
+    result = apply_runner.apply_proposal(
+        proposal_path=str(proposal_path),
+        expected_count=351,
+        apply=True,
+    )
+
+    assert result.aborted is False
+    assert fake_client.item_add_calls == 2
+    assert fake_client.tag_calls == 2
+    assert [item["item_id"] for item in result.imported] == ["ITEM1", "ITEM2"]
+    assert result.tagged[0] == {
+        "item_id": "ITEM1",
+        "tags": required_tags,
+        "status": "success",
+        "verification_method": "read-only item_get",
+        "recovered": True,
+    }
+    assert result.tagged[1] == {"item_id": "ITEM2", "tags": required_tags, "status": "success"}
+    assert result.errors[0]["operation"] == "tag_apply"
+    assert result.errors[0]["recovered"] is True
+    assert result.errors[0]["verification_method"] == "read-only item_get"
+    assert result.errors[0]["item_id"] == "ITEM1"
+    assert result.errors[0]["filename"] == "a.pdf"
+    assert result.errors[0]["message"] == "timed out"
+
+    audits = list(tmp_path.glob("proposal_a_apply_audit_*.json"))
+    assert len(audits) == 1
+    audit = json.loads(audits[0].read_text(encoding="utf-8"))
+    assert audit["mode"] == "APPLY"
+    assert audit["aborted"] is False
+    assert audit["write_success_count"] == 2
+    assert audit["write_failure_count"] == 0
+    assert audit["errors"][0]["operation"] == "tag_apply"
+    assert audit["errors"][0]["recovered"] is True
+    assert audit["errors"][0]["verification_method"] == "read-only item_get"
+    assert audit["tag_operations"][0]["recovered"] is True
+
+
+def test_live_apply_tag_timeout_aborts_when_read_only_item_get_missing_tags(monkeypatch, tmp_path):
+    import json
+
+    runner_dir = Path(__file__).resolve().parents[2] / "EagleImportRunner"
+    if str(runner_dir) not in sys.path:
+        sys.path.insert(0, str(runner_dir))
+
+    import apply_runner
+
+    source = tmp_path / "a.pdf"
+    source.write_bytes(b"%PDF-1.4 a")
+    required_tags = ["status:needs-review", "project:none", "format:pdf", "type:pdf", "source:manual"]
+    proposal_path = tmp_path / "proposal_a.json"
+    proposal_path.write_text(json.dumps({
+        "proposal_id": "proposal_a",
+        "status": "PROPOSED",
+        "approved_candidates": [{
+            "filename": "a.pdf",
+            "path": str(source),
+            "proposed_tags": required_tags,
+        }],
+    }), encoding="utf-8")
+
+    class FakeClient:
+        def __init__(self):
+            self.item_add_calls = 0
+            self.tag_calls = 0
+
+        def get_item_count(self):
+            return 351
+
+        def item_add(self, **kwargs):
+            self.item_add_calls += 1
+            return {"data": {"id": "ITEM1"}}
+
+        def get_item(self, item_id):
+            return {"id": item_id, "tags": ["status:needs-review", "format:pdf"]}
+
+        def item_add_tags(self, item_id, tags):
+            self.tag_calls += 1
+            raise TimeoutError("timed out")
+
+    fake_client = FakeClient()
+    monkeypatch.setattr(apply_runner, "LOGS_DIR", str(tmp_path))
+    monkeypatch.setattr(apply_runner, "EagleClient", lambda: fake_client)
+    monkeypatch.setattr(apply_runner, "ITEM_READINESS_SLEEP_SECONDS", 0)
+
+    result = apply_runner.apply_proposal(
+        proposal_path=str(proposal_path),
+        expected_count=351,
+        apply=True,
+    )
+
+    assert result.aborted is True
+    assert fake_client.item_add_calls == 1
+    assert fake_client.tag_calls == 1
+    assert result.imported == [{"filename": "a.pdf", "item_id": "ITEM1", "status": "success"}]
+    assert result.errors[0]["operation"] == "tag_apply"
+    assert result.errors[0]["recovered"] is False
+    assert result.errors[0]["verification_method"] == "read-only item_get"
+    assert result.errors[0]["missing_tags"] == ["project:none", "type:pdf", "source:manual"]
+    assert result.abort_reason.startswith("Post-import tag apply failed for a.pdf")
+
+    audits = list(tmp_path.glob("proposal_a_apply_audit_*.json"))
+    assert len(audits) == 1
+    audit = json.loads(audits[0].read_text(encoding="utf-8"))
+    assert audit["mode"] == "APPLY"
+    assert audit["aborted"] is True
+    assert audit["imported_items"][0]["item_id"] == "ITEM1"
+    assert audit["errors"][0]["recovered"] is False
+    assert audit["cleanup_attempted"] is False
+
+
 def test_live_apply_readiness_timeout_writes_apply_audit_and_preserves_item_id(monkeypatch, tmp_path):
     import json
 
