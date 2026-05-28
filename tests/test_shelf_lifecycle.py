@@ -485,6 +485,77 @@ def test_live_pilot_continuation_selection_passes_continuation_gate_mode(monkeyp
     ]
 
 
+def test_live_pilot_continuation_apply_completion_uses_live_copy_and_imported_status(store, tmp_path):
+    from eagle_intake_shelf import runner_bridge
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    w = _window(store, tmp_path)
+    w._on_apply_done(runner_bridge.ApplyResultView(
+        aborted=False,
+        abort_reason=None,
+        mode="APPLY",
+        gate_mode=LiveGateMode.PILOT_CONTINUATION,
+        imported_count=1,
+        deferred_count=0,
+        errors=[],
+        raw={"write_success_count": 1, "write_failure_count": 0},
+        audit_log_path="B:/AI/Staging/Eagle_Logs/proposal_apply_audit.json",
+    ))
+
+    text = w._status_label.text()
+    assert "Live import complete" in text
+    assert "Dry-run complete" not in text
+    assert "no Eagle writes were performed" not in text
+    assert "Live importing is disabled in v1" not in text
+    assert "Imported: 1" in text
+    assert "Write failures: 0" in text
+    assert "Audit log is available" in text
+    assert w._status_badge.text() == "imported"
+
+
+def test_dry_run_apply_completion_keeps_no_write_copy_and_validated_status(store, tmp_path):
+    from eagle_intake_shelf import runner_bridge
+
+    w = _window(store, tmp_path)
+    w._on_apply_done(runner_bridge.ApplyResultView(
+        aborted=False,
+        abort_reason=None,
+        mode="DRY-RUN",
+        imported_count=1,
+        deferred_count=0,
+        errors=[],
+        raw={},
+        audit_log_path="B:/AI/Staging/Eagle_Logs/proposal_audit.json",
+    ))
+
+    text = w._status_label.text()
+    assert "Dry-run complete" in text
+    assert "no Eagle writes were performed" in text
+    assert "Would import: 1" in text
+    assert w._status_badge.text() == "validated"
+
+
+def test_live_smoke_apply_completion_keeps_smoke_status(store, tmp_path):
+    from eagle_intake_shelf import runner_bridge
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    w = _window(store, tmp_path)
+    w._on_apply_done(runner_bridge.ApplyResultView(
+        aborted=False,
+        abort_reason=None,
+        mode="APPLY",
+        gate_mode=LiveGateMode.SMOKE,
+        imported_count=1,
+        deferred_count=0,
+        errors=[],
+        raw={"write_success_count": 1, "write_failure_count": 0},
+        audit_log_path="B:/AI/Staging/Eagle_Logs/proposal_apply_audit.json",
+    ))
+
+    assert "Live smoke import complete" in w._status_label.text()
+    assert w._status_badge.text() == "live-smoke-complete"
+
+
 def test_live_preflight_failure_writes_gate_audit(monkeypatch, store, tmp_path):
     from dataclasses import dataclass
     from eagle_intake_shelf import main_window, runner_bridge

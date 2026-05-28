@@ -471,9 +471,36 @@ class MainWindow(QWidget):
         if not self._last_audit_path:
             self._find_last_audit()
         if view.aborted:
-            self._status_label.setText(
-                f"<b>Dry-run aborted.</b><br>{view.abort_reason or ''}"
+            title = "Live import aborted." if view.mode == "APPLY" else "Dry-run aborted."
+            self._status_label.setText(f"<b>{title}</b><br>{view.abort_reason or ''}")
+        elif view.mode == "APPLY":
+            gate_mode = (
+                view.gate_mode.value
+                if isinstance(view.gate_mode, LiveGateMode)
+                else str(view.gate_mode or "")
             )
+            if gate_mode == LiveGateMode.SMOKE.value:
+                title = "Live smoke import complete."
+                next_status = "live-smoke-complete"
+            else:
+                title = "Live import complete."
+                next_status = "imported"
+            write_success_count = view.raw.get("write_success_count", view.imported_count)
+            write_failure_count = view.raw.get("write_failure_count", len(view.errors))
+            audit_note = (
+                "Audit log is available."
+                if self._last_audit_path
+                else "Audit log path was not resolved."
+            )
+            self._status_label.setText(
+                f"<b>{title}</b><br><br>"
+                f"Imported: {view.imported_count}<br>"
+                f"Write successes: {write_success_count}<br>"
+                f"Write failures: {write_failure_count}<br>"
+                f"Errors: {len(view.errors)}<br><br>"
+                f"<i>{audit_note}</i>"
+            )
+            self._set_shelf_status(next_status)
         else:
             self._status_label.setText(
                 "<b>Dry-run complete — no Eagle writes were performed.</b><br><br>"
@@ -483,12 +510,11 @@ class MainWindow(QWidget):
                 "<i>Live importing is disabled in v1. Enable it via the separately "
                 "approved go-live change.</i>"
             )
+            self._set_shelf_status("validated")
         has_audit = bool(self._last_audit_path)
         self._open_audit_btn.setVisible(has_audit)
         self._copy_audit_btn.setVisible(has_audit)
         self._copy_audit_btn.setText("Copy audit log path")
-        if not view.aborted:
-            self._set_shelf_status("live-smoke-complete" if view.mode == "APPLY" else "validated")
         if view.mode == "APPLY":
             self.live_session = LiveSessionState(
                 requested=False,

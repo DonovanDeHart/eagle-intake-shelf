@@ -748,6 +748,7 @@ class ApplyResultView:
     errors: list
     raw: dict
     audit_log_path: Optional[str] = None
+    gate_mode: Optional[str] = None
 
 
 def apply(
@@ -826,6 +827,7 @@ def apply(
         errors=raw.get("errors", []),
         raw=raw,
         audit_log_path=audit_log_path,
+        gate_mode=normalize_gate_mode(gate_proof.gate_mode).value if live and gate_proof else None,
     )
 
 
