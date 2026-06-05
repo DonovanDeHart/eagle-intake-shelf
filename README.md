@@ -1,14 +1,16 @@
-# Eagle Intake Shelf v1
+# Eagle Intake Shelf
 
-A small, always-on-top Windows floating shelf that makes importing files into your Eagle
-library friction-free. Drop files or folders onto the shelf, optionally type a short
-instruction, click **Create Proposal**, review a plain-language summary, then click
-**Approve & Import**.
+A small, always-on-top Windows intake shelf for [Eagle App](https://eagle.cool/)
+users who want a safer, faster way to stage visual assets before import.
 
-The Shelf is a thin UI over the existing, safety-hardened
-[Eagle Import Runner](../EagleImportRunner/README.md). It hides every piece of the old
-pipeline — staging folders, SHA-256 hashing, duplicate detection, JSON proposals,
-taxonomy validation, count-invariant checks, and audit logs — behind five clicks.
+Drop files or folders onto the shelf, optionally type a short instruction, click
+**Create Proposal**, review a plain-language summary, then validate the import plan. The
+app is built for people who collect screenshots, references, thumbnails, renders,
+marketing graphics, PDFs, source media, and other creative assets in Eagle.
+
+The Shelf is a thin PySide6 UI over a safety-hardened import runner. It keeps staging,
+SHA-256 hashing, duplicate detection, JSON proposals, controlled tags, count-invariant
+checks, and audit logs out of your normal workflow.
 
 > **Safety first.** This app never touches your Eagle `.library` internals, only ever
 > *adds* metadata (never removes), and in v1 the **Approve & Import button runs in
@@ -16,6 +18,35 @@ taxonomy validation, count-invariant checks, and audit logs — behind five clic
 > in a separate, explicitly approved step. See [Safety](#safety).
 
 ---
+
+## Highlights
+
+- Floating Windows shelf with drag-and-drop intake.
+- System tray app with global hotkey support.
+- Proposal-first workflow: inspect the import plan before writes.
+- Dry-run default for safe testing.
+- Saved shelves for parking a working set and resuming later.
+- Controlled taxonomy hints from short natural-language instructions.
+- Audit-oriented design: count checks, duplicate handling, and local logs.
+- Strict `.library` guard: Eagle-managed library internals are never read or modified.
+
+---
+
+## Public release status
+
+This is a public `v0.1.0` release of a working Windows utility that was built inside a
+larger Eagle automation project. The Shelf source is published here as a standalone app,
+but it currently expects a companion Eagle Import Runner with the same callable interface
+used by this project.
+
+For community users, the current best fit is:
+
+- Windows developers and automation users comfortable editing `config/shelf_config.json`.
+- Eagle power users who want a safer staged import workflow.
+- Contributors interested in helping package the runner dependency, generalize paths,
+  or create a one-click installer.
+
+The app is intentionally conservative. Live import remains separately gated.
 
 ## The 6-step flow
 
@@ -36,11 +67,17 @@ taxonomy validation, count-invariant checks, and audit logs — behind five clic
 
 ## First-run setup
 
-Requirements: Windows 10/11, Python 3.10+, and the Eagle app running with its Web API
-enabled (ports 41595 / 41596).
+Requirements:
+
+- Windows 10/11.
+- Python 3.10+.
+- Eagle App installed.
+- Eagle Web API / MCP available when validating real library state.
+- A compatible Eagle Import Runner configured in `config/shelf_config.json`.
 
 ```powershell
-cd B:\AI\Tools\EagleIntakeShelf
+git clone https://github.com/DonovanDeHart/eagle-intake-shelf.git
+cd eagle-intake-shelf
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -61,18 +98,13 @@ to exit fully.
 After first install, launch with either script:
 
 ```powershell
-cd B:\AI\Tools\EagleIntakeShelf
 .\scripts\run_shelf.ps1
 ```
 
-or double-click:
+or double-click `scripts\run_shelf.cmd`.
 
-```text
-B:\AI\Tools\EagleIntakeShelf\scripts\run_shelf.cmd
-```
-
-Both scripts set `PYTHONPATH` to `B:\AI\Tools\EagleIntakeShelf\src` and prefer
-`.venv\Scripts\pythonw.exe`, so the shelf opens like a Windows utility without leaving a
+Both scripts set `PYTHONPATH` to the local `src` folder and prefer
+`.venv\Scripts\pythonw.exe`, so the Shelf opens like a Windows utility without leaving a
 console window behind. If the venv is missing, they fall back to `pythonw.exe` on `PATH`.
 
 ### Desktop / Start Menu shortcuts
@@ -80,7 +112,6 @@ console window behind. If the venv is missing, they fall back to `pythonw.exe` o
 Create a Desktop shortcut:
 
 ```powershell
-cd B:\AI\Tools\EagleIntakeShelf
 .\scripts\create_shortcuts.ps1 -Desktop
 ```
 
@@ -102,7 +133,6 @@ Toggle **Run at startup** in Settings (it manages a small, transparent `.cmd` la
 your Windows Startup folder), or create a Startup shortcut manually:
 
 ```powershell
-cd B:\AI\Tools\EagleIntakeShelf
 .\scripts\create_shortcuts.ps1 -Startup
 ```
 
@@ -111,10 +141,10 @@ cd B:\AI\Tools\EagleIntakeShelf
 - If nothing appears, check the tray overflow area first; the shelf may already be
   running in the system tray.
 - If duplicate tray icons appear after repeated launches, quit the shelf from the tray
-  menu. If stale icons remain, kill stale `pythonw.exe` processes for
-  `B:\AI\Tools\EagleIntakeShelf\.venv\Scripts\pythonw.exe`, then relaunch.
-- If the shortcut does nothing, rerun first install from `B:\AI\Tools\EagleIntakeShelf`
-  and confirm `.venv\Scripts\pythonw.exe` exists.
+  menu. If stale icons remain, kill stale `pythonw.exe` processes for this app's
+  `.venv\Scripts\pythonw.exe`, then relaunch.
+- If the shortcut does nothing, rerun first install from the repository root and confirm
+  `.venv\Scripts\pythonw.exe` exists.
 - If PowerShell blocks `run_shelf.ps1`, double-click `scripts\run_shelf.cmd` or run:
   `powershell -ExecutionPolicy Bypass -File .\scripts\run_shelf.ps1`.
 - If imports fail, confirm `config\shelf_config.json` still has
@@ -179,8 +209,8 @@ the top-right.
 reopen, rename, archive, or delete (delete asks for confirmation and only removes the
 shelf *record* — your files and any staged copies are untouched).
 
-**Where they live:** `B:\AI\Tools\EagleIntakeShelf\data\shelves\*.json` (local, git-
-ignored). Use **Open saved shelves folder** in the tray to browse them.
+**Where they live:** `data\shelves\*.json` under the repository root (local,
+git-ignored). Use **Open saved shelves folder** in the tray to browse them.
 
 **How this differs from importing into Eagle:** saving a shelf is purely local
 bookkeeping — it makes **no** Eagle calls and writes nothing to your library. Importing
@@ -226,7 +256,7 @@ values. Unrecognized words are ignored and the files default to `status:needs-re
 ## Safety
 
 - **Never touches `.library` internals.** Every path is checked by the Import Runner's
-  path guard; anything under `B:\Eagle\*.library\` is rejected.
+  path guard; anything under an Eagle `*.library` folder is rejected.
 - **Additive only.** The app can only add items, tags, and folder assignments. It cannot
   delete, untag, move out of folders, or overwrite metadata.
 - **Proposal before apply.** You always see a summary before anything is imported.
@@ -243,7 +273,7 @@ values. Unrecognized words are ignored and the files default to `status:needs-re
 You ──drop──> Intake Shelf (PySide6 UI)
                   │ safe copy
                   ▼
-        B:\AI\Staging\Eagle_Inbox\intake_<timestamp>\
+        configured staging inbox\intake_<timestamp>\
                   │ runner_bridge
                   ▼
         Eagle Import Runner  (proposal → apply → audit)
