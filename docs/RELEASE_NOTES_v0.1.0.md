@@ -41,7 +41,7 @@ runs, and preserves audit evidence before any live import path is considered.
 - Expects a compatible Eagle Import Runner configured in `config/shelf_config.json`.
 - No packaged installer yet.
 - No screenshots or demo GIF in the repository yet.
-- No project license has been selected yet.
+- Released under the MIT License.
 
 ## Verification
 
@@ -54,4 +54,3 @@ Local test suite:
 ## Repository
 
 https://github.com/DonovanDeHart/eagle-intake-shelf
-

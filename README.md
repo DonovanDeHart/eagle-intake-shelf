@@ -48,6 +48,10 @@ For community users, the current best fit is:
 
 The app is intentionally conservative. Live import remains separately gated.
 
+## License
+
+Eagle Intake Shelf is released under the [MIT License](LICENSE).
+
 ## The 6-step flow
 
 1. **Open the shelf** — it floats on top of your other windows. Toggle it any time with
