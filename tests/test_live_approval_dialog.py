@@ -92,6 +92,69 @@ def test_live_approval_dialog_labels_pilot_continuation_mode():
     assert dialog.approve_button.text() == "Run Live Pilot Continuation"
 
 
+def test_live_approval_dialog_labels_production_mode():
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from eagle_intake_shelf.live_gate import LiveGateMode
+    from eagle_intake_shelf.live_approval_dialog import LiveApprovalDialog
+
+    dialog = LiveApprovalDialog(
+        proposal_id="intake_20260606T120000Z",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260606T120000Z.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260606T120000Z.md",
+        approved_count=5,
+        deferred_count=0,
+        unsupported_count=0,
+        expected_count_before=355,
+        expected_count_after=360,
+        expected_returned_id_count=5,
+        gate_mode=LiveGateMode.PRODUCTION,
+        audit_destination="B:/AI/Staging/Eagle_Logs",
+    )
+
+    assert "LIVE PRODUCTION APPLY" in dialog._warning.text()
+    assert dialog._mode_value.text() == "production"
+    assert dialog._expected_returned_value.text() == "5"
+    assert dialog.approve_button.text() == "Run Live Production Import"
+
+
+def test_live_approval_dialog_preview_mode_is_inert():
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from PySide6.QtWidgets import QLabel, QDialog, QDialogButtonBox
+    from eagle_intake_shelf.live_gate import LiveGateMode
+    from eagle_intake_shelf.live_approval_dialog import LiveApprovalDialog
+
+    dialog = LiveApprovalDialog(
+        proposal_id="preview_production_rehearsal",
+        proposal_json_path="fixture://preview_production_rehearsal.json",
+        proposal_md_path="fixture://preview_production_rehearsal.md",
+        approved_count=1,
+        deferred_count=0,
+        unsupported_count=0,
+        expected_count_before=355,
+        expected_count_after=356,
+        expected_returned_id_count=1,
+        gate_mode=LiveGateMode.PRODUCTION,
+        audit_destination="preview://no-audit-written",
+        preview_only=True,
+    )
+
+    labels = "\n".join(label.text() for label in dialog.findChildren(QLabel))
+    assert "REHEARSAL PREVIEW ONLY - no Eagle import can run" in labels
+    assert "LIVE PRODUCTION APPLY" in labels
+    assert "ENABLE LIVE IMPORT FOR preview_production_rehearsal" in labels
+    assert dialog.approve_button.text() == "Run Live Production Import"
+    assert dialog.approve_button.isEnabled() is False
+
+    dialog.phrase_input.setText("ENABLE LIVE IMPORT FOR preview_production_rehearsal")
+
+    assert dialog.approve_button.isEnabled() is False
+    assert dialog._buttons.button(QDialogButtonBox.Cancel).text() == "Close Preview"
+    dialog.accept()
+    assert dialog.result() != QDialog.Accepted
+
+
 def test_live_approval_dialog_labels_final_one_item_pilot_continuation():
     pytest.importorskip("PySide6")
     _qt_app()

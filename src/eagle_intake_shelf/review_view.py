@@ -17,6 +17,39 @@ def summarize(proposal: dict) -> dict:
     scan = proposal.get("scan_summary", {})
     approved = proposal.get("approved_candidates", [])
     folders = sorted({c.get("proposed_folder") for c in approved if c.get("proposed_folder")})
+    executable_folder_count = sum(
+        1
+        for c in approved
+        if isinstance(c.get("folder_ids"), list) and bool(c.get("folder_ids"))
+    )
+    display_only_folder_count = sum(
+        1
+        for c in approved
+        if c.get("proposed_folder")
+        and not (isinstance(c.get("folder_ids"), list) and bool(c.get("folder_ids")))
+    )
+    display_only_statuses = sorted({
+        str(c.get("folder_resolution_status"))
+        for c in approved
+        if c.get("proposed_folder")
+        and not (isinstance(c.get("folder_ids"), list) and bool(c.get("folder_ids")))
+        and c.get("folder_resolution_status")
+    })
+    display_only_reason = f" ({', '.join(display_only_statuses)})" if display_only_statuses else ""
+    if executable_folder_count and display_only_folder_count:
+        folder_assignment = (
+            f"Executable folder assignment: {executable_folder_count} candidate(s); "
+            f"display-only skipped: {display_only_folder_count}{display_only_reason}."
+        )
+    elif executable_folder_count:
+        folder_assignment = f"Executable folder assignment: {executable_folder_count} candidate(s)."
+    elif display_only_folder_count:
+        folder_assignment = (
+            f"Display-only folder assignment; will be skipped: "
+            f"{display_only_folder_count} candidate(s){display_only_reason}."
+        )
+    else:
+        folder_assignment = "No folder assignment requested."
     tags: set[str] = set()
     for c in approved:
         tags.update(c.get("proposed_tags", []))
@@ -26,6 +59,7 @@ def summarize(proposal: dict) -> dict:
         "deferred": scan.get("deferred", 0),
         "unsupported": scan.get("unsupported", 0),
         "folders": folders,
+        "folder_assignment": folder_assignment,
         "tags": sorted(tags),
         "approved_files": [c.get("filename", "?") for c in approved],
         "deferred_files": [c.get("filename", "?") for c in proposal.get("deferred_candidates", [])],
@@ -70,12 +104,15 @@ class ReviewView(QWidget):
         self._live_smoke = QRadioButton("Live Smoke")
         self._live_pilot = QRadioButton("Live Pilot")
         self._live_pilot_continuation = QRadioButton("Live Pilot Continuation")
+        self._live_production = QRadioButton("Production")
         self._live_smoke.setChecked(True)
         self._live_pilot.setEnabled(bool(live_pilot_enabled))
         self._live_pilot_continuation.setEnabled(bool(live_pilot_continuation_enabled))
+        self._live_production.setEnabled(bool(live_writes_enabled))
         mode_row.addWidget(self._live_smoke)
         mode_row.addWidget(self._live_pilot)
         mode_row.addWidget(self._live_pilot_continuation)
+        mode_row.addWidget(self._live_production)
         self._mode_widget = QWidget()
         self._mode_widget.setLayout(mode_row)
         self._mode_widget.setVisible(bool(live_writes_enabled))
@@ -127,6 +164,8 @@ class ReviewView(QWidget):
             return LiveGateMode.PILOT_CONTINUATION
         if self._live_writes_enabled and self._live_pilot_enabled and self._live_pilot.isChecked():
             return LiveGateMode.PILOT
+        if self._live_writes_enabled and self._live_production.isChecked():
+            return LiveGateMode.PRODUCTION
         return LiveGateMode.SMOKE
 
     def load(self, proposal: dict, md_path: str | None) -> None:
@@ -138,6 +177,7 @@ class ReviewView(QWidget):
         self._mode_widget.setVisible(bool(self._live_writes_enabled))
         self._live_pilot.setEnabled(bool(self._live_pilot_enabled))
         self._live_pilot_continuation.setEnabled(bool(self._live_pilot_continuation_enabled))
+        self._live_production.setEnabled(bool(self._live_writes_enabled))
         s = summarize(proposal)
         self._counts.setText(
             f"✅ {s['approved']} to import   "
@@ -147,6 +187,7 @@ class ReviewView(QWidget):
         lines = []
         if s["folders"]:
             lines.append("<b>Target folders:</b> " + ", ".join(s["folders"]))
+        lines.append("<b>Folder assignment:</b> " + s["folder_assignment"])
         if s["tags"]:
             lines.append("<b>Tags:</b> " + ", ".join(s["tags"]))
         if s["approved_files"]:

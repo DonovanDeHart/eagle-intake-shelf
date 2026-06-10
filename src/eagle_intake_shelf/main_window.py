@@ -330,6 +330,7 @@ class MainWindow(QWidget):
             expected_count_before,
             self.config.runner_dir,
             gate_mode=gate_mode,
+            expected_proposal_id=self._proposal_result.proposal.get("proposal_id", ""),
             pilot_enabled=bool(self.config.live_pilot_enabled),
             pilot_proposal_id=self.config.live_pilot_proposal_id,
             pilot_continuation_enabled=bool(self.config.live_pilot_continuation_enabled),
@@ -367,6 +368,11 @@ class MainWindow(QWidget):
                     and c.get("status") == "PASS"
                     for c in preflight.checks
                 ),
+                production_proposal_id_match=any(
+                    c.get("name") == "production_proposal_id"
+                    and c.get("status") == "PASS"
+                    for c in preflight.checks
+                ),
             )
             logs_dir = os.path.join(
                 os.path.dirname(self.config.inbox_root.rstrip("/\\")), "Eagle_Logs"
@@ -389,6 +395,7 @@ class MainWindow(QWidget):
                 "<b>Live preflight blocked.</b><br>"
                 f"{detail or 'Unknown preflight failure.'}"
             )
+            self._reset_live_config_to_dry_run("Live session expired after live preflight failure.")
             self._status_back.setText("Back")
             self._set_state("ERROR")
             return
@@ -445,11 +452,18 @@ class MainWindow(QWidget):
                 and c.get("status") == "PASS"
                 for c in preflight.checks
             ),
+            production_proposal_id_match=any(
+                c.get("name") == "production_proposal_id"
+                and c.get("status") == "PASS"
+                for c in preflight.checks
+            ),
         )
         if gate_mode == LiveGateMode.PILOT_CONTINUATION:
             busy_text = "Running LIVE pilot continuation…"
         elif gate_mode == LiveGateMode.PILOT:
             busy_text = "Running LIVE pilot…"
+        elif gate_mode == LiveGateMode.PRODUCTION:
+            busy_text = "Running LIVE production import…"
         else:
             busy_text = "Running LIVE smoke test…"
         self._show_busy(busy_text)
@@ -516,14 +530,23 @@ class MainWindow(QWidget):
         self._copy_audit_btn.setVisible(has_audit)
         self._copy_audit_btn.setText("Copy audit log path")
         if view.mode == "APPLY":
-            self.live_session = LiveSessionState(
-                requested=False,
-                persistent_enabled=bool(self.config.live_writes_enabled),
-                active=False,
-                block_reason="Live session expired after one live attempt.",
-            )
+            self._reset_live_config_to_dry_run("Live session expired after one live attempt.")
         self._status_back.setText("Done")
         self._set_state("DONE")
+
+    def _reset_live_config_to_dry_run(self, reason: str) -> None:
+        self.config.live_writes_enabled = False
+        self.config.live_pilot_enabled = False
+        self.config.live_pilot_proposal_id = ""
+        self.config.live_pilot_continuation_enabled = False
+        self.config.live_pilot_continuation_proposal_id = ""
+        self.config.save()
+        self.live_session = LiveSessionState(
+            requested=False,
+            persistent_enabled=False,
+            active=False,
+            block_reason=reason,
+        )
 
     # -- worker plumbing -----------------------------------------------------
     def _run_worker(self, fn, on_success) -> None:
@@ -533,6 +556,8 @@ class MainWindow(QWidget):
         self._worker.start()
 
     def _on_worker_error(self, message: str) -> None:
+        if self.live_session.active:
+            self._reset_live_config_to_dry_run("Live session expired after a live worker error.")
         self._status_label.setText(f"<b>Error</b><br>{message}")
         self._open_audit_btn.setVisible(False)
         self._copy_audit_btn.setVisible(False)

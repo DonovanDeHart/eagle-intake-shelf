@@ -485,6 +485,99 @@ def test_live_pilot_continuation_selection_passes_continuation_gate_mode(monkeyp
     ]
 
 
+def test_live_production_selection_passes_proposal_id_match_to_gate(monkeypatch, store, tmp_path):
+    from dataclasses import dataclass
+    from PySide6.QtWidgets import QDialog
+    from eagle_intake_shelf import main_window, runner_bridge
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import LiveGateMode, LiveSessionState
+    from eagle_intake_shelf.main_window import MainWindow
+
+    pytest.importorskip("PySide6")
+    _qt_app()
+    cfg = ShelfConfig(live_writes_enabled=True)
+    w = MainWindow(cfg, live_session=LiveSessionState.from_config(cfg, requested=True))
+    proposal = {
+        "proposal_id": "proposal_prod",
+        "scan_summary": {"approved": 2, "deferred": 0, "unsupported": 0},
+        "approved_candidates": [{"filename": "a.png"}, {"filename": "b.png"}],
+    }
+    w._proposal_result = runner_bridge.ProposalResult(
+        proposal=proposal,
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_prod.json",
+        proposal_md_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_prod.md",
+    )
+    w._review.load(proposal, md_path=None)
+    w._review._live_production.setChecked(True)
+    events = []
+
+    @dataclass
+    class FakePreflight:
+        passed: bool = True
+        proposal_id: str = "proposal_prod"
+        approved_count: int = 2
+        expected_count_after: int = 357
+        expected_returned_id_count: int = 2
+        checks: list = None
+
+        def to_dict(self):
+            return {"passed": self.passed}
+
+    class FakeDialog:
+        def __init__(self, **kwargs):
+            events.append(("dialog", kwargs["gate_mode"], kwargs["expected_returned_id_count"]))
+
+        def exec(self):
+            return QDialog.Accepted
+
+        def approval_record(self):
+            from eagle_intake_shelf.live_gate import ApprovalRecord
+            return ApprovalRecord.from_typed_phrase("proposal_prod", "ENABLE LIVE IMPORT FOR proposal_prod")
+
+    def fake_preflight(*args, **kwargs):
+        events.append((
+            "preflight",
+            kwargs["gate_mode"],
+            kwargs["expected_proposal_id"],
+        ))
+        return FakePreflight(checks=[
+            {"name": "production_proposal_id", "status": "PASS", "detail": "proposal_prod"},
+        ])
+
+    def fake_apply(**kwargs):
+        proof = kwargs["gate_proof"]
+        events.append((
+            "apply",
+            proof.gate_mode,
+            proof.production_proposal_id_match,
+            proof.approved_count,
+        ))
+        return runner_bridge.ApplyResultView(
+            aborted=False,
+            abort_reason=None,
+            mode="APPLY",
+            imported_count=2,
+            deferred_count=0,
+            errors=[],
+            raw={},
+            audit_log_path=None,
+        )
+
+    monkeypatch.setattr(runner_bridge, "get_current_item_count", lambda runner_dir: 355)
+    monkeypatch.setattr(runner_bridge, "run_live_preflight", fake_preflight)
+    monkeypatch.setattr(runner_bridge, "apply", fake_apply)
+    monkeypatch.setattr(main_window, "LiveApprovalDialog", FakeDialog)
+    monkeypatch.setattr(w, "_run_worker", lambda fn, on_success: on_success(fn()))
+
+    w._on_approve()
+
+    assert events == [
+        ("preflight", LiveGateMode.PRODUCTION, "proposal_prod"),
+        ("dialog", LiveGateMode.PRODUCTION, 2),
+        ("apply", LiveGateMode.PRODUCTION, True, 2),
+    ]
+
+
 def test_live_pilot_continuation_apply_completion_uses_live_copy_and_imported_status(store, tmp_path):
     from eagle_intake_shelf import runner_bridge
     from eagle_intake_shelf.live_gate import LiveGateMode
@@ -556,8 +649,58 @@ def test_live_smoke_apply_completion_keeps_smoke_status(store, tmp_path):
     assert w._status_badge.text() == "live-smoke-complete"
 
 
+def test_live_apply_completion_resets_live_config_to_safe_defaults(store, tmp_path):
+    from eagle_intake_shelf import config, runner_bridge
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    w = _live_window(store, tmp_path)
+    w.config.live_pilot_enabled = True
+    w.config.live_pilot_proposal_id = "proposal_a"
+    w.config.live_pilot_continuation_enabled = True
+    w.config.live_pilot_continuation_proposal_id = "proposal_b"
+
+    w._on_apply_done(runner_bridge.ApplyResultView(
+        aborted=False,
+        abort_reason=None,
+        mode="APPLY",
+        gate_mode=LiveGateMode.PRODUCTION,
+        imported_count=2,
+        deferred_count=0,
+        errors=[],
+        raw={"write_success_count": 2, "write_failure_count": 0},
+        audit_log_path="B:/AI/Staging/Eagle_Logs/proposal_apply_audit.json",
+    ))
+
+    saved = json.loads((config._CONFIG_DIR / "shelf_config.json").read_text(encoding="utf-8"))
+    assert saved["live_writes_enabled"] is False
+    assert saved["live_pilot_enabled"] is False
+    assert saved["live_pilot_proposal_id"] == ""
+    assert saved["live_pilot_continuation_enabled"] is False
+    assert saved["live_pilot_continuation_proposal_id"] == ""
+    assert w.live_session.active is False
+
+
+def test_live_worker_error_resets_live_config_to_safe_defaults(store, tmp_path):
+    from eagle_intake_shelf import config
+
+    w = _live_window(store, tmp_path)
+    w.config.live_pilot_enabled = True
+    w.config.live_pilot_proposal_id = "proposal_a"
+
+    w._on_worker_error("simulated live worker failure")
+
+    saved = json.loads((config._CONFIG_DIR / "shelf_config.json").read_text(encoding="utf-8"))
+    assert saved["live_writes_enabled"] is False
+    assert saved["live_pilot_enabled"] is False
+    assert saved["live_pilot_proposal_id"] == ""
+    assert saved["live_pilot_continuation_enabled"] is False
+    assert saved["live_pilot_continuation_proposal_id"] == ""
+    assert w.live_session.active is False
+
+
 def test_live_preflight_failure_writes_gate_audit(monkeypatch, store, tmp_path):
     from dataclasses import dataclass
+    from eagle_intake_shelf import config
     from eagle_intake_shelf import main_window, runner_bridge
 
     w = _live_window(store, tmp_path)
@@ -606,3 +749,6 @@ def test_live_preflight_failure_writes_gate_audit(monkeypatch, store, tmp_path):
         ("preflight_baseline", 347),
         ("audit", "Live preflight failed."),
     ]
+    saved = json.loads((config._CONFIG_DIR / "shelf_config.json").read_text(encoding="utf-8"))
+    assert saved["live_writes_enabled"] is False
+    assert w.live_session.active is False

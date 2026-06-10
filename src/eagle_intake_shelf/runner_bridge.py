@@ -200,12 +200,13 @@ def run_live_preflight(
     expected_count: int,
     runner_dir: str,
     gate_mode: LiveGateMode | str = LiveGateMode.SMOKE,
+    expected_proposal_id: str = "",
     pilot_enabled: bool = False,
     pilot_proposal_id: str = "",
     pilot_continuation_enabled: bool = False,
     pilot_continuation_proposal_id: str = "",
 ) -> LivePreflightResult:
-    """Read-only live gate preflight for smoke or exact-scope pilot gates."""
+    """Read-only live gate preflight for smoke, pilot, continuation, or production gates."""
     mode = normalize_gate_mode(gate_mode)
     result = LivePreflightResult(passed=True, checks=[], gate_mode=mode.value)
     r = _load_runner(runner_dir)
@@ -218,11 +219,7 @@ def run_live_preflight(
         else:
             result.add(f"path:{name}", "FAIL", f"Missing path: {path}")
 
-    try:
-        if hasattr(cfg, "assert_safe_path"):
-            cfg.assert_safe_path(proposal_json_path)
-    except ValueError as e:
-        result.add("proposal_safe_path", "FAIL", str(e))
+    _check_live_proposal_path(result, proposal_json_path, cfg)
 
     try:
         with open(proposal_json_path, "r", encoding="utf-8") as f:
@@ -284,6 +281,18 @@ def run_live_preflight(
             "PASS" if len(candidates) in allowed_continuation_counts else "FAIL",
             f"approved={len(candidates)}",
         )
+    elif mode == LiveGateMode.PRODUCTION:
+        proposal_matches = bool(expected_proposal_id and expected_proposal_id == proposal_id)
+        result.add(
+            "production_proposal_id",
+            "PASS" if proposal_matches else "FAIL",
+            f"expected={expected_proposal_id or '<empty>'}, active={proposal_id}",
+        )
+        result.add(
+            "production_candidate_count",
+            "PASS" if len(candidates) > 0 else "FAIL",
+            f"approved={len(candidates)}",
+        )
 
     client = r["eagle_client"].EagleClient()
     try:
@@ -343,6 +352,17 @@ def run_live_preflight(
                 eagle_inbox_dir=eagle_inbox_dir,
                 cfg=cfg,
             )
+        elif mode == LiveGateMode.PRODUCTION:
+            _check_production_source_path(
+                result=result,
+                idx=idx,
+                candidate_path=path,
+                candidate_sha256=sha,
+                manifest_entries=manifest_entries,
+                ai_root=ai_root,
+                eagle_inbox_dir=eagle_inbox_dir,
+                cfg=cfg,
+            )
         else:
             _check_pilot_source_path(
                 result=result,
@@ -371,15 +391,7 @@ def run_live_preflight(
             f"count={len(status_tags)}",
         )
 
-        folder_ids = candidate.get("folder_ids") or []
-        if candidate.get("proposed_folder") and not folder_ids:
-            result.add(
-                f"candidate_folder_assignment:{idx}",
-                "PASS",
-                "proposed_folder present but no folder_ids; folder assignment will not run.",
-            )
-        elif folder_ids:
-            result.add(f"candidate_folder_assignment:{idx}", "PASS", f"folder_ids={folder_ids}")
+        _check_candidate_folder_assignment(result, idx, candidate, client)
 
     if mode == LiveGateMode.PILOT_CONTINUATION:
         _check_pilot_continuation_dry_run_audit(
@@ -391,6 +403,95 @@ def run_live_preflight(
         )
 
     return result
+
+
+def _check_live_proposal_path(result: LivePreflightResult, proposal_json_path: str, cfg) -> None:
+    try:
+        if hasattr(cfg, "assert_safe_path"):
+            cfg.assert_safe_path(proposal_json_path)
+    except ValueError as e:
+        result.add("proposal_safe_path", "FAIL", str(e))
+        return
+
+    abs_proposal = os.path.normcase(os.path.abspath(proposal_json_path))
+    workbench_dir = os.path.normcase(os.path.abspath(getattr(cfg, "WORKBENCH_DIR", "")))
+    if not workbench_dir:
+        result.add("proposal_workspace_path", "FAIL", "Missing WORKBENCH_DIR.")
+        return
+    result.add(
+        "proposal_workspace_path",
+        "PASS" if _is_under(abs_proposal, workbench_dir) else "FAIL",
+        proposal_json_path,
+    )
+
+
+def _check_candidate_folder_assignment(
+    result: LivePreflightResult,
+    idx: int,
+    candidate: dict,
+    client,
+) -> None:
+    """Validate executable folder_ids without deriving IDs from display names."""
+    proposed_folder = candidate.get("proposed_folder")
+    has_folder_ids_field = "folder_ids" in candidate
+    folder_ids = candidate.get("folder_ids")
+
+    if not has_folder_ids_field:
+        if proposed_folder:
+            result.add(
+                f"candidate_folder_assignment:{idx}",
+                "PASS",
+                "proposed_folder present but no folder_ids; folder assignment will not run.",
+            )
+        return
+
+    if not proposed_folder:
+        result.add(
+            f"candidate_folder_assignment:{idx}",
+            "FAIL",
+            "proposed_folder is required when executable folder_ids are present.",
+        )
+        return
+
+    if (
+        not isinstance(folder_ids, list)
+        or not folder_ids
+        or any(not isinstance(folder_id, str) or not folder_id.strip() for folder_id in folder_ids)
+    ):
+        result.add(
+            f"candidate_folder_assignment:{idx}",
+            "FAIL",
+            "folder_ids must be a non-empty list of non-empty strings.",
+        )
+        return
+
+    missing = []
+    for folder_id in folder_ids:
+        try:
+            folder = client.get_folder(folder_id)
+        except Exception as e:
+            result.add(
+                f"candidate_folder_assignment:{idx}",
+                "FAIL",
+                f"folder ID lookup failed for {folder_id}: {e}",
+            )
+            return
+        if not folder:
+            missing.append(folder_id)
+
+    if missing:
+        result.add(
+            f"candidate_folder_assignment:{idx}",
+            "FAIL",
+            "folder ID not found by read-only lookup: " + ", ".join(missing),
+        )
+        return
+
+    result.add(
+        f"candidate_folder_assignment:{idx}",
+        "PASS",
+        f"folder_ids verified by read-only lookup: {folder_ids}",
+    )
 
 
 def _load_intake_manifest_entries(cfg, proposal_id: Optional[str]) -> list[dict]:
@@ -535,6 +636,73 @@ def _check_pilot_source_path(
     hashes_match = bool(expected_hash and source_hash == staged_hash == expected_hash)
     result.add(
         f"pilot_hash_match:{idx}",
+        "PASS" if hashes_match else "FAIL",
+        f"source={source_hash}, staged={staged_hash}, proposal={expected_hash or 'missing'}",
+    )
+
+
+def _check_production_source_path(
+    *,
+    result: LivePreflightResult,
+    idx: int,
+    candidate_path: str,
+    candidate_sha256: Optional[str],
+    manifest_entries: list[dict],
+    ai_root: str,
+    eagle_inbox_dir: str,
+    cfg,
+) -> None:
+    abs_candidate = os.path.normcase(os.path.abspath(candidate_path))
+    candidate_ok = _is_under(abs_candidate, ai_root) and _is_under(abs_candidate, eagle_inbox_dir)
+    result.add(
+        f"production_candidate_path:{idx}",
+        "PASS" if candidate_ok else "FAIL",
+        candidate_path,
+    )
+    if not candidate_ok:
+        result.add(f"production_manifest_source:{idx}", "FAIL", "Production candidate is not a staged AI Eagle_Inbox file.")
+        result.add(f"production_hash_match:{idx}", "FAIL", "No manifest source to hash-match.")
+        return
+
+    entry = _manifest_entry_for_dest(manifest_entries, candidate_path)
+    if not entry:
+        result.add(f"production_manifest_source:{idx}", "FAIL", "No active manifest entry for staged candidate.")
+        result.add(f"production_hash_match:{idx}", "FAIL", "No manifest source to hash-match.")
+        return
+
+    source = str(entry.get("source") or "")
+    dest = str(entry.get("dest") or "")
+    try:
+        if hasattr(cfg, "assert_safe_path"):
+            cfg.assert_safe_path(source)
+            cfg.assert_safe_path(dest)
+    except ValueError as e:
+        result.add(f"production_manifest_source:{idx}", "FAIL", str(e))
+        return
+
+    abs_source = os.path.normcase(os.path.abspath(source))
+    source_in_ai = _is_under(abs_source, ai_root)
+    result.add(
+        f"production_manifest_source:{idx}",
+        "PASS" if source_in_ai else "FAIL",
+        source,
+    )
+    if not source_in_ai:
+        result.add(f"production_hash_match:{idx}", "FAIL", "Manifest source is outside AI_ROOT.")
+        return
+    if not os.path.isfile(source):
+        result.add(f"production_hash_match:{idx}", "FAIL", f"Missing manifest source: {source}")
+        return
+    if not os.path.isfile(candidate_path):
+        result.add(f"production_hash_match:{idx}", "FAIL", f"Missing staged candidate: {candidate_path}")
+        return
+
+    source_hash = _sha256_file(source)
+    staged_hash = _sha256_file(candidate_path)
+    expected_hash = str(candidate_sha256 or "").lower()
+    hashes_match = bool(expected_hash and source_hash == staged_hash == expected_hash)
+    result.add(
+        f"production_hash_match:{idx}",
         "PASS" if hashes_match else "FAIL",
         f"source={source_hash}, staged={staged_hash}, proposal={expected_hash or 'missing'}",
     )
@@ -751,6 +919,41 @@ class ApplyResultView:
     gate_mode: Optional[str] = None
 
 
+def _folder_assignment_metadata(proposal_json_path: str) -> dict:
+    """Return audit metadata for executable folder assignment without resolving names."""
+    try:
+        with open(proposal_json_path, "r", encoding="utf-8") as f:
+            proposal = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {
+            "folder_assignment_enabled": False,
+            "folder_assignment_note": "proposal unavailable; folder assignment will not run.",
+        }
+
+    candidates = proposal.get("approved_candidates", [])
+    has_folder_ids = any(
+        isinstance(candidate.get("folder_ids"), list) and bool(candidate.get("folder_ids"))
+        for candidate in candidates
+        if isinstance(candidate, dict)
+    )
+    has_display_only_folder = any(
+        candidate.get("proposed_folder")
+        and not (isinstance(candidate.get("folder_ids"), list) and bool(candidate.get("folder_ids")))
+        for candidate in candidates
+        if isinstance(candidate, dict)
+    )
+    if has_folder_ids:
+        note = "folder_ids present; additive folder assignment may run."
+    elif has_display_only_folder:
+        note = "proposed_folder present without folder_ids; folder assignment will not run."
+    else:
+        note = "no folder assignment requested."
+    return {
+        "folder_assignment_enabled": has_folder_ids,
+        "folder_assignment_note": note,
+    }
+
+
 def apply(
     proposal_json_path: str,
     expected_count: int,
@@ -795,7 +998,7 @@ def apply(
             "proposal_json_path": proposal_json_path,
             "expected_item_count_after": expected_after,
             "expected_returned_id_count": gate_proof.expected_returned_id_count,
-            "folder_assignment_enabled": False,
+            **_folder_assignment_metadata(proposal_json_path),
             "rollback_limitation": "No transactional rollback; no cleanup attempted.",
         }
     result_obj = r["apply_runner"].apply_proposal(**kwargs)

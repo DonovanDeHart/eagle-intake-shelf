@@ -127,6 +127,127 @@ def test_apply_live_valid_smoke_proof_passes_apply_true_to_runner(monkeypatch):
     assert view.imported_count == 1
 
 
+def test_apply_live_metadata_enables_folder_assignment_only_with_folder_ids(monkeypatch, tmp_path):
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveSessionState
+
+    calls = []
+
+    class Result:
+        def to_dict(self):
+            return {
+                "imported": [{"filename": "smoke.png", "item_id": "ITEM1", "status": "success"}],
+                "tagged": [],
+                "foldered": [],
+                "errors": [],
+                "aborted": False,
+                "abort_reason": None,
+            }
+
+    class ApplyRunner:
+        @staticmethod
+        def apply_proposal(**kwargs):
+            calls.append(kwargs)
+            return Result()
+
+    class Config:
+        LOGS_DIR = "B:/AI/Staging/Eagle_Logs"
+
+    proposal_id = "proposal_a"
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=[{
+        "filename": "smoke.png",
+        "path": str(tmp_path / "smoke.png"),
+        "proposed_folder": "Creative/Creative References",
+        "folder_ids": ["FOLDER1"],
+    }])
+    proof = GateProof(
+        proposal_id=proposal_id,
+        proposal_json_path=str(proposal_path),
+        live_session=LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True),
+        approval=ApprovalRecord.from_typed_phrase(proposal_id, f"ENABLE LIVE IMPORT FOR {proposal_id}"),
+        preflight_passed=True,
+        smoke_test=True,
+    )
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: {
+        "apply_runner": ApplyRunner,
+        "config": Config,
+    })
+    monkeypatch.setattr(runner_bridge, "_resolve_audit_log_path", lambda runner, proposal_id: None)
+
+    runner_bridge.apply(
+        proposal_json_path=str(proposal_path),
+        expected_count=346,
+        runner_dir="fake",
+        live=True,
+        gate_proof=proof,
+    )
+
+    metadata = calls[0]["audit_metadata"]
+    assert metadata["folder_assignment_enabled"] is True
+    assert metadata["folder_assignment_note"] == "folder_ids present; additive folder assignment may run."
+
+
+def test_apply_live_metadata_keeps_display_only_folder_non_executable(monkeypatch, tmp_path):
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveSessionState
+
+    calls = []
+
+    class Result:
+        def to_dict(self):
+            return {
+                "imported": [{"filename": "smoke.png", "item_id": "ITEM1", "status": "success"}],
+                "tagged": [],
+                "foldered": [],
+                "errors": [],
+                "aborted": False,
+                "abort_reason": None,
+            }
+
+    class ApplyRunner:
+        @staticmethod
+        def apply_proposal(**kwargs):
+            calls.append(kwargs)
+            return Result()
+
+    class Config:
+        LOGS_DIR = "B:/AI/Staging/Eagle_Logs"
+
+    proposal_id = "proposal_a"
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=[{
+        "filename": "smoke.png",
+        "path": str(tmp_path / "smoke.png"),
+        "proposed_folder": "Creative/Creative References",
+    }])
+    proof = GateProof(
+        proposal_id=proposal_id,
+        proposal_json_path=str(proposal_path),
+        live_session=LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True),
+        approval=ApprovalRecord.from_typed_phrase(proposal_id, f"ENABLE LIVE IMPORT FOR {proposal_id}"),
+        preflight_passed=True,
+        smoke_test=True,
+    )
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: {
+        "apply_runner": ApplyRunner,
+        "config": Config,
+    })
+    monkeypatch.setattr(runner_bridge, "_resolve_audit_log_path", lambda runner, proposal_id: None)
+
+    runner_bridge.apply(
+        proposal_json_path=str(proposal_path),
+        expected_count=346,
+        runner_dir="fake",
+        live=True,
+        gate_proof=proof,
+    )
+
+    metadata = calls[0]["audit_metadata"]
+    assert metadata["folder_assignment_enabled"] is False
+    assert metadata["folder_assignment_note"] == (
+        "proposed_folder present without folder_ids; folder assignment will not run."
+    )
+
+
 def test_apply_live_valid_pilot_proof_uses_derived_expected_after(monkeypatch):
     from eagle_intake_shelf.config import ShelfConfig
     from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
@@ -431,6 +552,24 @@ def test_review_live_pilot_continuation_mode_requires_explicit_selection_and_con
     assert enabled.selected_live_gate_mode() == LiveGateMode.PILOT_CONTINUATION
 
 
+def test_review_live_production_mode_requires_active_live_review():
+    pytest.importorskip("PySide6")
+    _qt_app()
+    from eagle_intake_shelf.live_gate import LiveGateMode
+    from eagle_intake_shelf.review_view import ReviewView
+
+    dry = ReviewView(live_writes_enabled=False)
+    dry.load({"scan_summary": {"approved": 2}, "approved_candidates": [{"filename": "x.png"}]}, md_path=None)
+    assert dry.selected_live_gate_mode() == LiveGateMode.SMOKE
+
+    live = ReviewView(live_writes_enabled=True)
+    live.load({"scan_summary": {"approved": 2}, "approved_candidates": [{"filename": "x.png"}]}, md_path=None)
+    assert live.selected_live_gate_mode() == LiveGateMode.SMOKE
+    assert live._live_production.isEnabled() is True
+    live._live_production.setChecked(True)
+    assert live.selected_live_gate_mode() == LiveGateMode.PRODUCTION
+
+
 def test_summarize_reduces_proposal():
     # review_view imports PySide6; skip cleanly if the GUI lib is unavailable.
     pytest.importorskip("PySide6")
@@ -441,9 +580,10 @@ def test_summarize_reduces_proposal():
         "scan_summary": {"approved": 2, "deferred": 1, "unsupported": 1},
         "approved_candidates": [
             {"filename": "a.png", "proposed_tags": ["type:image", "status:needs-review"],
-             "proposed_folder": "Creative/Creative References"},
+                                 "proposed_folder": "Creative/Creative References",
+                                 "folder_ids": ["MPF80K9FF6KH5"]},
             {"filename": "b.jpg", "proposed_tags": ["type:image"],
-             "proposed_folder": "Creative/Creative References"},
+                                 "proposed_folder": "Creative/Creative References"},
         ],
         "deferred_candidates": [{"filename": "dup.png"}],
         "unsupported_files": [{"filename": "weird.xyz"}],
@@ -453,8 +593,31 @@ def test_summarize_reduces_proposal():
     assert s["deferred"] == 1
     assert s["unsupported"] == 1
     assert s["folders"] == ["Creative/Creative References"]
+    assert s["folder_assignment"] == "Executable folder assignment: 1 candidate(s); display-only skipped: 1."
     assert "type:image" in s["tags"]
     assert s["approved_files"] == ["a.png", "b.jpg"]
+
+
+def test_summarize_reports_unavailable_display_only_folder_assignment():
+    pytest.importorskip("PySide6")
+    from eagle_intake_shelf.review_view import summarize
+
+    proposal = {
+        "status": "PROPOSED",
+        "scan_summary": {"approved": 1, "deferred": 0, "unsupported": 0},
+        "approved_candidates": [{
+            "filename": "a.png",
+            "proposed_tags": ["type:image", "status:needs-review"],
+            "proposed_folder": "Creative/Creative References",
+            "folder_resolution_status": "unavailable",
+        }],
+    }
+
+    s = summarize(proposal)
+
+    assert s["folder_assignment"] == (
+        "Display-only folder assignment; will be skipped: 1 candidate(s) (unavailable)."
+    )
 
 
 def _write_proposal(tmp_path, *, proposal_id="proposal_a", candidates=None, status="PROPOSED"):
@@ -465,18 +628,21 @@ def _write_proposal(tmp_path, *, proposal_id="proposal_a", candidates=None, stat
         "approved_candidates": candidates or [],
         "scan_summary": {"approved": len(candidates or [])},
     }
-    path = tmp_path / f"{proposal_id}.json"
+    path = tmp_path / "AI" / "Staging" / "Eagle_Metadata_Workbench" / f"{proposal_id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(proposal), encoding="utf-8")
     return path
 
 
 class _FakeClient:
-    def __init__(self, *, count=346, web_ok=True, mcp_ok=True):
+    def __init__(self, *, count=346, web_ok=True, mcp_ok=True, folders=None):
         self.count = count
         self.web_ok = web_ok
         self.mcp_ok = mcp_ok
+        self.folders = folders or {}
         self.web_checked = False
         self.mcp_checked = False
+        self.folder_checks = []
 
     def get_library_info(self):
         self.web_checked = True
@@ -492,6 +658,10 @@ class _FakeClient:
         if not self.mcp_ok:
             raise RuntimeError("mcp down")
         return {"ok": True, "tool": tool_name, "arguments": arguments}
+
+    def get_folder(self, folder_id):
+        self.folder_checks.append(folder_id)
+        return self.folders.get(folder_id)
 
 
 def _fake_runner(tmp_path, client):
@@ -981,6 +1151,122 @@ def test_pilot_preflight_rejects_stale_count_and_derives_expected_after(monkeypa
                for check in result.checks)
 
 
+def test_production_preflight_accepts_staged_ai_assets_with_matching_proposal_id(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=355)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260606T120000Z"
+    candidates = _pilot_candidates(tmp_path, proposal_id=proposal_id, count=4)
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=candidates)
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        355,
+        "fake",
+        gate_mode=LiveGateMode.PRODUCTION,
+        expected_proposal_id=proposal_id,
+    )
+
+    assert result.passed is True
+    assert result.approved_count == 4
+    assert result.expected_count_after == 359
+    assert result.expected_returned_id_count == 4
+    assert any(check["name"] == "production_proposal_id" and check["status"] == "PASS"
+               for check in result.checks)
+    assert any(check["name"] == "production_candidate_path:1" and check["status"] == "PASS"
+               for check in result.checks)
+    assert any(check["name"] == "production_hash_match:4" and check["status"] == "PASS"
+               for check in result.checks)
+
+
+def test_production_preflight_rejects_wrong_memory_proposal_id(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=355)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260606T120000Z"
+    proposal_path = _write_proposal(
+        tmp_path,
+        proposal_id=proposal_id,
+        candidates=_pilot_candidates(tmp_path, proposal_id=proposal_id, count=2),
+    )
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        355,
+        "fake",
+        gate_mode=LiveGateMode.PRODUCTION,
+        expected_proposal_id="different_proposal",
+    )
+
+    assert result.passed is False
+    assert any(check["name"] == "production_proposal_id" and check["status"] == "FAIL"
+               for check in result.checks)
+
+
+def test_production_preflight_rejects_missing_sha_status_and_stale_count(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=356)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260606T120000Z"
+    candidates = _pilot_candidates(tmp_path, proposal_id=proposal_id, count=1)
+    candidates[0]["sha256"] = ""
+    candidates[0]["proposed_tags"] = ["project:none"]
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=candidates)
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        355,
+        "fake",
+        gate_mode=LiveGateMode.PRODUCTION,
+        expected_proposal_id=proposal_id,
+    )
+
+    assert result.passed is False
+    assert any(check["name"] == "item_count" and check["status"] == "FAIL"
+               for check in result.checks)
+    assert any(check["name"] == "candidate_sha256:1" and check["status"] == "FAIL"
+               for check in result.checks)
+    assert any(check["name"] == "candidate_status_tag_count:1" and check["status"] == "FAIL"
+               for check in result.checks)
+
+
+def test_production_preflight_rejects_unstaged_or_library_candidate(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=355)
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "intake_20260606T120000Z"
+    unsafe = tmp_path / "AI" / "Staging" / "Eagle_Inbox" / proposal_id / "bad.library" / "bad.png"
+    unsafe.parent.mkdir(parents=True, exist_ok=True)
+    unsafe.write_bytes(b"bad")
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=[{
+        "filename": "bad.png",
+        "path": str(unsafe),
+        "sha256": "a" * 64,
+        "proposed_tags": ["status:needs-review", "project:none"],
+    }])
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        355,
+        "fake",
+        gate_mode=LiveGateMode.PRODUCTION,
+        expected_proposal_id=proposal_id,
+    )
+
+    assert result.passed is False
+    assert any(check["name"] in {"candidate_safe_path:1", "production_candidate_path:1"}
+               and check["status"] == "FAIL"
+               for check in result.checks)
+
+
 def test_pilot_preflight_blocks_folder_assignment_without_folder_ids(monkeypatch, tmp_path):
     from eagle_intake_shelf.live_gate import LiveGateMode
 
@@ -1004,6 +1290,127 @@ def test_pilot_preflight_blocks_folder_assignment_without_folder_ids(monkeypatch
     assert result.passed is True
     assert any(check["name"] == "candidate_folder_assignment:1" and check["status"] == "PASS"
                and "no folder_ids" in check["detail"]
+               for check in result.checks)
+
+
+def test_pilot_preflight_accepts_valid_explicit_folder_ids(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(
+        count=349,
+        folders={"MPF80K9FF6KH5": {"id": "MPF80K9FF6KH5", "name": "Creative References"}},
+    )
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "proposal_a"
+    candidates = _pilot_candidates(tmp_path, proposal_id=proposal_id, count=3)
+    candidates[0]["proposed_folder"] = "Creative/Creative References"
+    candidates[0]["folder_ids"] = ["MPF80K9FF6KH5"]
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=candidates)
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        349,
+        "fake",
+        gate_mode=LiveGateMode.PILOT,
+        pilot_enabled=True,
+        pilot_proposal_id=proposal_id,
+    )
+
+    assert result.passed is True
+    assert client.folder_checks == ["MPF80K9FF6KH5"]
+    assert any(check["name"] == "candidate_folder_assignment:1" and check["status"] == "PASS"
+               and "MPF80K9FF6KH5" in check["detail"]
+               for check in result.checks)
+
+
+def test_pilot_preflight_rejects_folder_ids_without_proposed_folder(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(
+        count=349,
+        folders={"MPF80K9FF6KH5": {"id": "MPF80K9FF6KH5", "name": "Creative References"}},
+    )
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "proposal_a"
+    candidates = _pilot_candidates(tmp_path, proposal_id=proposal_id, count=3)
+    candidates[0]["folder_ids"] = ["MPF80K9FF6KH5"]
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=candidates)
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        349,
+        "fake",
+        gate_mode=LiveGateMode.PILOT,
+        pilot_enabled=True,
+        pilot_proposal_id=proposal_id,
+    )
+
+    assert result.passed is False
+    assert client.folder_checks == []
+    assert any(check["name"] == "candidate_folder_assignment:1" and check["status"] == "FAIL"
+               and "proposed_folder is required" in check["detail"]
+               for check in result.checks)
+
+
+@pytest.mark.parametrize("bad_folder_ids", ["MPF80K9FF6KH5", [], ["MPF80K9FF6KH5", ""]])
+def test_pilot_preflight_rejects_malformed_folder_ids(monkeypatch, tmp_path, bad_folder_ids):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(
+        count=349,
+        folders={"MPF80K9FF6KH5": {"id": "MPF80K9FF6KH5", "name": "Creative References"}},
+    )
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "proposal_a"
+    candidates = _pilot_candidates(tmp_path, proposal_id=proposal_id, count=3)
+    candidates[0]["proposed_folder"] = "Creative/Creative References"
+    candidates[0]["folder_ids"] = bad_folder_ids
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=candidates)
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        349,
+        "fake",
+        gate_mode=LiveGateMode.PILOT,
+        pilot_enabled=True,
+        pilot_proposal_id=proposal_id,
+    )
+
+    assert result.passed is False
+    assert client.folder_checks == []
+    assert any(check["name"] == "candidate_folder_assignment:1" and check["status"] == "FAIL"
+               and "folder_ids must be a non-empty list of non-empty strings" in check["detail"]
+               for check in result.checks)
+
+
+def test_pilot_preflight_rejects_folder_ids_not_found_by_read_only_lookup(monkeypatch, tmp_path):
+    from eagle_intake_shelf.live_gate import LiveGateMode
+
+    client = _FakeClient(count=349, folders={})
+    runner = _fake_runner(tmp_path, client)
+    proposal_id = "proposal_a"
+    candidates = _pilot_candidates(tmp_path, proposal_id=proposal_id, count=3)
+    candidates[0]["proposed_folder"] = "Creative/Creative References"
+    candidates[0]["folder_ids"] = ["MPF80K9FF6KH5"]
+    proposal_path = _write_proposal(tmp_path, proposal_id=proposal_id, candidates=candidates)
+    monkeypatch.setattr(runner_bridge, "_load_runner", lambda runner_dir: runner)
+
+    result = runner_bridge.run_live_preflight(
+        str(proposal_path),
+        349,
+        "fake",
+        gate_mode=LiveGateMode.PILOT,
+        pilot_enabled=True,
+        pilot_proposal_id=proposal_id,
+    )
+
+    assert result.passed is False
+    assert client.folder_checks == ["MPF80K9FF6KH5"]
+    assert any(check["name"] == "candidate_folder_assignment:1" and check["status"] == "FAIL"
+               and "folder ID not found" in check["detail"]
                for check in result.checks)
 
 
