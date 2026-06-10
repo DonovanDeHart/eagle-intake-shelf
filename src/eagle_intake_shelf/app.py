@@ -12,12 +12,13 @@ from .tray import Tray
 from .hotkey import GlobalHotkey
 from .settings_dialog import SettingsDialog
 from .shelves_dialog import ShelvesManagerDialog
-from . import theme, saved_shelves
+from . import approval_preview, theme, saved_shelves
 from .live_gate import LiveSessionState, parse_live_session_flag
 from .single_instance import SingleInstanceGuard
 from .log import get_logger
 
 log = get_logger("app")
+PREVIEW_PRODUCTION_APPROVAL_FLAG = "--preview-production-approval"
 
 
 class _HotkeyBridge(QObject):
@@ -26,6 +27,8 @@ class _HotkeyBridge(QObject):
 
 
 def run() -> int:
+    if PREVIEW_PRODUCTION_APPROVAL_FLAG in sys.argv[1:]:
+        return approval_preview.run_preview(sys.argv)
     live_requested, qt_argv = parse_live_session_flag(sys.argv)
     instance_guard = SingleInstanceGuard()
     if not instance_guard.acquire():

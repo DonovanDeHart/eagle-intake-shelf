@@ -10,7 +10,7 @@ from .live_gate import ApprovalRecord, approval_phrase, normalize_gate_mode
 
 
 class LiveApprovalDialog(QDialog):
-    """Final operator approval gate for a live smoke-test apply."""
+    """Final operator approval gate for a supervised live apply."""
 
     def __init__(
         self,
@@ -26,10 +26,12 @@ class LiveApprovalDialog(QDialog):
         expected_returned_id_count: int,
         gate_mode: str,
         audit_destination: str,
+        preview_only: bool = False,
         parent=None,
     ):
         super().__init__(parent)
         self.proposal_id = proposal_id
+        self._preview_only = bool(preview_only)
         self._expected_phrase = approval_phrase(proposal_id)
         mode = normalize_gate_mode(gate_mode).value
         if mode == "pilot_continuation":
@@ -38,6 +40,9 @@ class LiveApprovalDialog(QDialog):
         elif mode == "pilot":
             title = "LIVE PILOT APPLY"
             button_text = "Run Live Pilot"
+        elif mode == "production":
+            title = "LIVE PRODUCTION APPLY"
+            button_text = "Run Live Production Import"
         else:
             title = "LIVE SMOKE APPLY"
             button_text = "Run Live Smoke Test"
@@ -45,6 +50,11 @@ class LiveApprovalDialog(QDialog):
         self.setMinimumWidth(520)
 
         root = QVBoxLayout(self)
+        if self._preview_only:
+            preview_warning = QLabel("REHEARSAL PREVIEW ONLY - no Eagle import can run")
+            preview_warning.setObjectName("SafetyLabel")
+            preview_warning.setWordWrap(True)
+            root.addWidget(preview_warning)
         self._warning = QLabel(
             f"<b>{title}</b><br>"
             "This supervised live operation will write to Eagle if approved. "
@@ -84,10 +94,23 @@ class LiveApprovalDialog(QDialog):
         self.approve_button = self._buttons.button(QDialogButtonBox.Ok)
         self.approve_button.setText(button_text)
         self.approve_button.setEnabled(False)
+        if self._preview_only:
+            self._buttons.button(QDialogButtonBox.Cancel).setText("Close Preview")
         root.addWidget(self._buttons)
 
     def _sync_approval_state(self) -> None:
+        if self._preview_only:
+            self.approve_button.setEnabled(False)
+            return
         self.approve_button.setEnabled(self.phrase_input.text() == self._expected_phrase)
 
+    def accept(self) -> None:
+        if self._preview_only:
+            self.reject()
+            return
+        super().accept()
+
     def approval_record(self) -> ApprovalRecord:
+        if self._preview_only:
+            raise RuntimeError("Preview-only approval dialog cannot produce an approval record.")
         return ApprovalRecord.from_typed_phrase(self.proposal_id, self.phrase_input.text())

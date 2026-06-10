@@ -142,6 +142,60 @@ def test_smoke_gate_proof_still_rejects_three_candidates():
     assert any("single-item" in reason for reason in proof.failure_reasons)
 
 
+def test_production_gate_proof_accepts_multi_item_proposal_with_matching_memory_id():
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    session = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=True)
+    proof = GateProof(
+        proposal_id="intake_20260606T120000Z",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/intake_20260606T120000Z.json",
+        live_session=session,
+        approval=ApprovalRecord.from_typed_phrase(
+            "intake_20260606T120000Z",
+            "ENABLE LIVE IMPORT FOR intake_20260606T120000Z",
+        ),
+        preflight_passed=True,
+        smoke_test=False,
+        gate_mode=LiveGateMode.PRODUCTION,
+        approved_count=5,
+        expected_count_before=355,
+        expected_count_after=360,
+        expected_returned_id_count=5,
+        production_proposal_id_match=True,
+    )
+
+    assert proof.valid is True
+    audit = proof.to_audit_dict()
+    assert audit["gate_mode"] == "production"
+    assert audit["production_live"] is True
+    assert audit["production_proposal_id_match"] is True
+    assert audit["approved_count"] == 5
+    assert audit["expected_item_count_after"] == 360
+
+
+def test_production_gate_proof_rejects_missing_runtime_persistent_or_memory_match():
+    from eagle_intake_shelf.config import ShelfConfig
+    from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState
+
+    inactive = LiveSessionState.from_config(ShelfConfig(live_writes_enabled=True), requested=False)
+    proof = GateProof(
+        proposal_id="proposal_a",
+        proposal_json_path="B:/AI/Staging/Eagle_Metadata_Workbench/proposal_a.json",
+        live_session=inactive,
+        approval=ApprovalRecord.from_typed_phrase("proposal_a", "ENABLE LIVE IMPORT FOR proposal_a"),
+        preflight_passed=True,
+        smoke_test=False,
+        gate_mode=LiveGateMode.PRODUCTION,
+        approved_count=2,
+        production_proposal_id_match=False,
+    )
+
+    assert proof.valid is False
+    assert any("session" in reason.lower() for reason in proof.failure_reasons)
+    assert any("active proposal" in reason.lower() for reason in proof.failure_reasons)
+
+
 def test_pilot_gate_proof_requires_exact_scope_and_proposal_match():
     from eagle_intake_shelf.config import ShelfConfig
     from eagle_intake_shelf.live_gate import ApprovalRecord, GateProof, LiveGateMode, LiveSessionState

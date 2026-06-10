@@ -21,6 +21,7 @@ class LiveGateMode(str, Enum):
     SMOKE = "smoke"
     PILOT = "pilot"
     PILOT_CONTINUATION = "pilot_continuation"
+    PRODUCTION = "production"
 
 
 def normalize_gate_mode(value: "LiveGateMode | str") -> LiveGateMode:
@@ -99,7 +100,7 @@ class ApprovalRecord:
 
 @dataclass(frozen=True)
 class GateProof:
-    """All local gates required before a live smoke-test apply may be considered."""
+    """All local gates required before a live apply may be considered."""
 
     proposal_id: str
     proposal_json_path: str
@@ -117,6 +118,7 @@ class GateProof:
     pilot_continuation_enabled: bool = False
     pilot_continuation_proposal_id_match: bool = False
     pilot_continuation_dry_run_audit_valid: bool = False
+    production_proposal_id_match: bool = False
 
     @property
     def failure_reasons(self) -> list[str]:
@@ -148,6 +150,11 @@ class GateProof:
                 reasons.append("Pilot continuation live gate requires exactly 1 or 2 approved candidates.")
             if not self.pilot_continuation_dry_run_audit_valid:
                 reasons.append("Pilot continuation dry-run audit validation did not pass.")
+        if mode == LiveGateMode.PRODUCTION:
+            if not self.production_proposal_id_match:
+                reasons.append("Production live gate active proposal id does not match the loaded proposal.")
+            if self.approved_count < 1:
+                reasons.append("Production live gate requires at least one approved candidate.")
         return reasons
 
     @property
@@ -167,11 +174,13 @@ class GateProof:
             "smoke_test": self.smoke_test,
             "pilot_live": mode == LiveGateMode.PILOT,
             "pilot_continuation_live": mode == LiveGateMode.PILOT_CONTINUATION,
+            "production_live": mode == LiveGateMode.PRODUCTION,
             "persistent_pilot_opt_in": self.pilot_enabled,
             "pilot_proposal_id_match": self.pilot_proposal_id_match,
             "persistent_pilot_continuation_opt_in": self.pilot_continuation_enabled,
             "pilot_continuation_proposal_id_match": self.pilot_continuation_proposal_id_match,
             "pilot_continuation_dry_run_audit_valid": self.pilot_continuation_dry_run_audit_valid,
+            "production_proposal_id_match": self.production_proposal_id_match,
             "approved_count": self.approved_count,
             "expected_item_count_before": self.expected_count_before,
             "expected_item_count_after": self.expected_count_after,
